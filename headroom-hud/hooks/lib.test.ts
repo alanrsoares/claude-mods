@@ -136,6 +136,8 @@ test('the pane shows the session time and the cost of recent turns', async () =>
   const lines = rows({ ...BAND, elapsed: 25 * 60_000, turns: [0.1, 0.3, 0.2] }).map(l => l[0]?.text)
   expect(lines).toContain('  ⏱ 25m')
   expect(lines).toContain('  ▃█▆ $0.20/turn')
+  // the session cost is an estimate, so it reads `~$`
+  expect(rows(BAND).some(l => l.some(g => g.text.includes('~$1.20')))).toBe(true)
   expect(rows({ ...BAND, turns: [0.1] }).some(l => l[0]?.text.includes('/turn'))).toBe(false)
 })
 

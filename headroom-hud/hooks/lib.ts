@@ -375,7 +375,7 @@ const halves = ({ model, level, version, context, cost, agents, stats, spin, tur
   const pct = context.percent
   const tail = [
     t.tokens && `${tokens(context.tokens ?? 0)}/${tokens(context.window)}`,
-    cost && usd(cost),
+    cost && `~${usd(cost)}`,
     t.saved && agents ? `⚡${agents}` : '',
   ]
     .filter(Boolean)
@@ -445,7 +445,7 @@ export const rows = ({
 }: Band): Seg[][] => {
   const tail = [
     `${tokens(context.tokens ?? 0)}/${tokens(context.window)}`,
-    cost && usd(cost),
+    cost && `~${usd(cost)}`,
     remaining !== undefined && `~${remaining}t`,
   ]
     .filter(Boolean)
