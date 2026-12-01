@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/alanrsoares/claude-mods/compare/headroom-hud-v0.8.0...headroom-hud-v0.8.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **headroom-hud:** read prompt cache from engine, mark cost as estimate ([#24](https://github.com/alanrsoares/claude-mods/issues/24)) ([5bcd35e](https://github.com/alanrsoares/claude-mods/commit/5bcd35e8d57000a733afa02158fa4b3faa839c62))
+
 ## [0.8.0](https://github.com/alanrsoares/claude-mods/compare/headroom-hud-v0.7.1...headroom-hud-v0.8.0) (2026-11-25)
 
 
