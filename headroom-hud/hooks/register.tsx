@@ -59,8 +59,6 @@ const GLYPH_MS = 120
 const FRAME_MS = 50
 /** When the main turn started; undefined while none runs. */
 let turnAt: number | undefined
-/** When the last main turn finished; drives prompt-cache warmth countdown. */
-let lastTurnAt: number | undefined
 let spinner: Timer | undefined
 let breath: Timer | undefined
 const COMPACT = '[compact]'
@@ -141,7 +139,7 @@ const checkUpdate = async ($: EngineInterface) => {
 }
 
 const band = async ($: EngineInterface): Promise<Band> => {
-  const { context: rawContext, cost, startedAt, rateLimits } = await $.session.usage()
+  const { context: rawContext, cost, startedAt, rateLimits, promptCache } = await $.session.usage()
   const { context, nudgeAt, threshold } = effectiveContext(rawContext, contextLimits, COMPACT_AT)
   const isOther = !config.showProxy || (await read($, other))
   const now = await $.clock.now()
@@ -162,7 +160,7 @@ const band = async ($: EngineInterface): Promise<Band> => {
     rateLimits: config.showRateLimits ? rateLimits : [],
     now,
     agents: running,
-    cacheMs: config.showCache && turnAt === undefined ? cacheRemaining(lastTurnAt, now) : undefined,
+    cacheMs: config.showCache && turnAt === undefined ? cacheRemaining(promptCache, now) : undefined,
     model: modelName(await $.session.model()),
     level: effort ?? ((await $.store.get('effort')) as string | number | null) ?? undefined,
     version,
@@ -403,7 +401,6 @@ export const register: Register = (on, options) => {
       spinner?.cancel()
       spinner = undefined
       turnAt = undefined
-      lastTurnAt = await $.clock.now().catch(() => undefined)
       const { cost, context } = await $.session.usage()
       await refreshLimits($, context.window).catch(() => {})
       if (cost) await update($, spend, s => record(s, cost.usd, context.tokens))

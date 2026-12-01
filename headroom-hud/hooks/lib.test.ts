@@ -1,7 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
 import {
-  CACHE_TTL_MS,
   cacheRemaining,
   compactInstructions,
   duration,
@@ -137,6 +136,8 @@ test('the pane shows the session time and the cost of recent turns', async () =>
   const lines = rows({ ...BAND, elapsed: 25 * 60_000, turns: [0.1, 0.3, 0.2] }).map(l => l[0]?.text)
   expect(lines).toContain('  ⏱ 25m')
   expect(lines).toContain('  ▃█▆ $0.20/turn')
+  // the session cost is an estimate, so it reads `~$`
+  expect(rows(BAND).some(l => l.some(g => g.text.includes('~$1.20')))).toBe(true)
   expect(rows({ ...BAND, turns: [0.1] }).some(l => l[0]?.text.includes('/turn'))).toBe(false)
 })
 
@@ -253,8 +254,12 @@ test('pane renders rate limits, running agents, categories, turns-left, and cach
     { text: '86%', color: 'red' },
     { text: ' · 1h12', dim: true },
   ])
-  expect(cacheRemaining(now - 60_000, now)).toBe(CACHE_TTL_MS - 60_000)
-  expect(cacheRemaining(now - CACHE_TTL_MS - 1_000, now)).toBe(0)
+  expect(cacheRemaining({ isWarm: true, expiresAt: now + 60_000, ttl: '5m' }, now)).toBe(60_000)
+  expect(cacheRemaining({ isWarm: true, expiresAt: now - 1_000, ttl: '1h' }, now)).toBe(0)
+  // cold: the engine may keep or drop `expiresAt`; either way the row reads cold
+  expect(cacheRemaining({ isWarm: false, ttl: '5m' }, now)).toBe(0)
+  expect(cacheRemaining({ isWarm: false, expiresAt: now + 5_000, ttl: '5m' }, now)).toBe(0)
+  expect(cacheRemaining(undefined, now)).toBeUndefined()
 
   const lines = rows({
     ...BAND,

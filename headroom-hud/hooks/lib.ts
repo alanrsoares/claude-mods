@@ -1,4 +1,4 @@
-import type { ContextCategory, PluginOptions, SessionMessage, SessionRateLimit } from 'claude-code'
+import type { ContextCategory, PluginOptions, SessionMessage, SessionPromptCache, SessionRateLimit } from 'claude-code'
 
 import type { CategoryStat, ContextLimits, Headroom, Spend, Totals } from '../types'
 
@@ -144,11 +144,9 @@ export const rateLimitSegs = (r: SessionRateLimit, now: number): Seg[] => {
   ]
 }
 
-export const CACHE_TTL_MS = 5 * 60_000
-
-/** Remaining prompt-cache warmth in ms, or undefined before any turn has completed. */
-export const cacheRemaining = (lastTurnAt: number | undefined, now: number, ttlMs = CACHE_TTL_MS) =>
-  lastTurnAt === undefined ? undefined : Math.max(0, lastTurnAt + ttlMs - now)
+/** Remaining prompt-cache warmth in ms: 0 once cold; undefined before the first response reports a cache. */
+export const cacheRemaining = (cache: SessionPromptCache | undefined, now: number) =>
+  cache === undefined ? undefined : cache.isWarm && cache.expiresAt !== undefined ? Math.max(0, cache.expiresAt - now) : 0
 
 /** One block a value, each as tall as its share of the largest. */
 export const spark = (xs: readonly number[]) => {
@@ -377,7 +375,7 @@ const halves = ({ model, level, version, context, cost, agents, stats, spin, tur
   const pct = context.percent
   const tail = [
     t.tokens && `${tokens(context.tokens ?? 0)}/${tokens(context.window)}`,
-    cost && usd(cost),
+    cost && `~${usd(cost)}`,
     t.saved && agents ? `⚡${agents}` : '',
   ]
     .filter(Boolean)
@@ -447,7 +445,7 @@ export const rows = ({
 }: Band): Seg[][] => {
   const tail = [
     `${tokens(context.tokens ?? 0)}/${tokens(context.window)}`,
-    cost && usd(cost),
+    cost && `~${usd(cost)}`,
     remaining !== undefined && `~${remaining}t`,
   ]
     .filter(Boolean)
