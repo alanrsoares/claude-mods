@@ -1,7 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
 import {
-  CACHE_TTL_MS,
   cacheRemaining,
   compactInstructions,
   duration,
@@ -253,8 +252,12 @@ test('pane renders rate limits, running agents, categories, turns-left, and cach
     { text: '86%', color: 'red' },
     { text: ' · 1h12', dim: true },
   ])
-  expect(cacheRemaining(now - 60_000, now)).toBe(CACHE_TTL_MS - 60_000)
-  expect(cacheRemaining(now - CACHE_TTL_MS - 1_000, now)).toBe(0)
+  expect(cacheRemaining({ isWarm: true, expiresAt: now + 60_000, ttl: '5m' }, now)).toBe(60_000)
+  expect(cacheRemaining({ isWarm: true, expiresAt: now - 1_000, ttl: '1h' }, now)).toBe(0)
+  // cold: the engine may keep or drop `expiresAt`; either way the row reads cold
+  expect(cacheRemaining({ isWarm: false, ttl: '5m' }, now)).toBe(0)
+  expect(cacheRemaining({ isWarm: false, expiresAt: now + 5_000, ttl: '5m' }, now)).toBe(0)
+  expect(cacheRemaining(undefined, now)).toBeUndefined()
 
   const lines = rows({
     ...BAND,
