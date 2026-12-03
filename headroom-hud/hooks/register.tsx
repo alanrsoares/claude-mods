@@ -80,8 +80,9 @@ let isStale = true
 // The dock width last asked for; the pane asks again when its widest line changes.
 let asked: number | undefined
 
-const COMPACT_AT = 75
-const REARM_BELOW = 50
+// a compaction re-writes its summary at the cache-write rate and pays back only after ~50 turns: nudge late
+const COMPACT_AT = 90
+const REARM_BELOW = 65
 
 /** Resolves effective context window, auto-compact threshold, and top categories without API calls. */
 const refreshLimits = async ($: EngineInterface, fallbackWindow?: number) => {
@@ -113,7 +114,7 @@ const warnContext = async ($: EngineInterface, rawContext?: SessionContextUsage)
   if (pct >= nudgeAt && !hasWarned) {
     await update($, warned, () => true)
     await update($, nudge, () => true)
-    $.ui.toast(`◧ context ${pct}% — consider /compact`)
+    $.ui.toast(`◧ context ${pct}% — at the next task boundary, prefer /clear and a short handoff; /compact only to continue this task`)
   } else if (pct < rearm && hasWarned) {
     await update($, warned, () => false)
   }
@@ -273,7 +274,7 @@ export const register: Register = (on, options) => {
     if (e.command || e.isMeta || !(await read($, nudge))) return next(e)
     await update($, nudge, () => false)
     const { context } = effectiveContext((await $.session.usage()).context, contextLimits, COMPACT_AT)
-    const line = `Context is ${context.percent ?? '?'}% full. At the next seam (task done, nothing half-edited), call ${TOOL_ID} with what the summary must keep.`
+    const line = `Context is ${context.percent ?? '?'}% full. Do not queue a compaction mid-task. At the next seam (task done, nothing half-edited), suggest the user run /clear with a short handoff. Call ${TOOL_ID}, with what the summary must keep, only if the work must continue in this session.`
     return next({ ...e, context: [...(e.context ?? []), line] })
   }).catch((_$, e, next) => next(e))
 
@@ -304,7 +305,7 @@ export const register: Register = (on, options) => {
       .register({
       name: 'compact',
       description:
-        'Queue a compaction of this conversation. Call it only at a seam (a task is done and nothing is half-edited), when context is high or the next request is unrelated. The user confirms after your turn ends.',
+        'Queue a compaction of this conversation. Never call it mid-task. At a seam (a task is done and nothing is half-edited), prefer to suggest /clear with a short handoff; call this only when the work must continue in this session. The user confirms after your turn ends.',
       inputSchema: {
         type: 'object',
         properties: { keep: { type: 'string', description: 'What the summary must keep in full: open tasks, decisions, paths.' } },

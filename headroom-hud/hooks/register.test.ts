@@ -131,14 +131,14 @@ test('a declined or empty compaction does not run', async ($, on) => {
   expect(kept).toEqual([])
 })
 
-test('the model hears once that context crossed 75%', async ($, on) => {
+test('the model hears once that context crossed 90%', async ($, on) => {
   on('turn.complete', () => ({ text: 'done' }))
-  on('session.usage', usage(80))
+  on('session.usage', usage(92))
   on('ui.toast', () => ({ value: undefined }))
   on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
   await $.turn.complete(turn)
   const submit = () => $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
-  expect((await submit()).context?.join('')).toContain('80% full')
+  expect((await submit()).context?.join('')).toContain('92% full')
   expect((await submit()).context).toBeUndefined()
 })
 
@@ -151,19 +151,21 @@ test('settings autoCompactWindow caps the effective window and triggers the nudg
   on('env.get', () => ({ value: undefined }))
   on('settings.read', () => ({ value: { autoCompactWindow: 200_000 } }))
   on('session.usage', () => ({
-    value: { startedAt: 1, context: { percent: 16, tokens: 160_000, window: 1_000_000 }, rateLimits: [] },
+    value: { startedAt: 1, context: { percent: 18, tokens: 184_000, window: 1_000_000 }, rateLimits: [] },
   }))
   on('session.measure', (_, e) => e)
   on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
 
   await $.session.measure({
-    context: { percent: 16, tokens: 160_000, window: 1_000_000 },
+    context: { percent: 18, tokens: 184_000, window: 1_000_000 },
     rateLimits: [],
     changed: ['context'],
   })
-  expect(toasts.at(-1)).toBe('◧ context 80% — consider /compact')
+  expect(toasts.at(-1)).toBe(
+    '◧ context 92% — at the next task boundary, prefer /clear and a short handoff; /compact only to continue this task',
+  )
   const submitted = await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
-  expect(submitted.context?.join('')).toContain('80% full')
+  expect(submitted.context?.join('')).toContain('92% full')
 })
 
 test('config.set toggles headroom-hud visibility live and invalidates ui.render', async ($, on) => {
