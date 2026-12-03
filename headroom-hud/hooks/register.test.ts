@@ -13,7 +13,7 @@ const STATS = JSON.stringify({
   },
 })
 
-const start = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], health: string) => {
+const start = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], health: string, proxy = 'http://proxy') => {
   const urls: string[] = []
   const keys: string[] = []
   const state: Record<string, unknown> = {}
@@ -26,7 +26,7 @@ const start = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], he
     state[e.key] = e.value
     return next(e)
   })
-  on('env.get', () => ({ value: 'http://proxy' }))
+  on('env.get', () => ({ value: proxy }))
   on('session.usage', () => ({ value: { startedAt: 1, context: { percent: 10, window: 200_000 }, rateLimits: [] } }))
   on('session.start', (_, e) => e)
   on('clock.now', () => ({ value: Date.now() }))
@@ -56,8 +56,30 @@ test('a proxy that is not headroom stops the polling', async ($, on) => {
 test('headroom is polled once, and the legacy shared baseline is dropped', async ($, on) => {
   const { urls, keys, state } = await start($, on, '{"service":"headroom-proxy","version":"0.42.0"}')
   expect(urls.slice(0, 2)).toEqual(['http://proxy/health', 'http://proxy/stats'])
-  expect(keys).toEqual(['base'])
+  expect(keys).toEqual(['base', 'effort'])
   expect((state.headroom as { requests: number }).requests).toBe(7)
+})
+
+test('a trailing slash on the proxy URL still reaches /health', async ($, on) => {
+  const { urls, state } = await start($, on, '{"service":"headroom-proxy","version":"0.42.0"}', 'http://proxy//')
+  expect(urls.slice(0, 2)).toEqual(['http://proxy/health', 'http://proxy/stats'])
+  expect(state.other).toBeUndefined()
+})
+
+test('the main loop effort is kept per session, with the transcript', async ($, on) => {
+  const writes: { key: string; value: unknown; lasts?: string }[] = []
+  on('state.set', ($, e, next) => {
+    writes.push({ key: e.key, value: e.value, lasts: e.lasts })
+    return next(e)
+  })
+  on('ui.invalidate', () => ({ value: undefined }))
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as never, usage: null }
+  })
+  const step = (effort?: 'high' | 'low') => $.turn.step({ turnId: 't', index: 0, model: 'opus', effort, messageCount: 1 })
+  for await (const _ of step('high'));
+  for await (const _ of step('high'));
+  expect(writes.filter(w => w.key === 'effort')).toEqual([{ key: 'effort', value: 'high', lasts: 'transcript' }])
 })
 
 test('a newer headroom on PyPI toasts', async ($, on) => {

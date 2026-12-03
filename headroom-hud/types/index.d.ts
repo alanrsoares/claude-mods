@@ -39,6 +39,8 @@ declare module 'claude-code' {
       dismissed: boolean
       /** ANTHROPIC_BASE_URL answered, but not as headroom; polling stopped. */
       other: boolean
+      /** The main loop's effort as its last request carried it; the session API does not expose it. */
+      effort: string | number | null
     }
   }
 }

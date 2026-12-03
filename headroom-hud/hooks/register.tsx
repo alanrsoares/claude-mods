@@ -48,6 +48,8 @@ const other = atom({ plugin: 'headroom-hud', key: 'other' } as const, false)
 const nudge = atom({ plugin: 'headroom-hud', key: 'nudge' } as const, false)
 const queued = atom({ plugin: 'headroom-hud', key: 'queued' } as const, null)
 const dismissed = atom({ plugin: 'headroom-hud', key: 'dismissed' } as const, false)
+// per session, unlike `$.store`; kept with the transcript, so a reload or resume shows it before the first request
+const effort = atom({ plugin: 'headroom-hud', key: 'effort' } as const, null)
 
 const TOOL_ID = 'mcp__headroom-hud__compact'
 const PANE = 'hud'
@@ -64,9 +66,6 @@ let breath: Timer | undefined
 const COMPACT = '[compact]'
 const PAD = 1 // cells between the dock's borders and the text, each side
 
-// The main loop's effort as its last request carried it; the session API does not expose it.
-// Also kept in the store, so the band shows it again after a reload, before the first request.
-let effort: string | number | undefined
 let version: string | undefined
 /** This mod's own version, from its plugin.json; the pane's corner shows it. */
 let modVersion: string | undefined
@@ -120,10 +119,10 @@ const warnContext = async ($: EngineInterface, rawContext?: SessionContextUsage)
   }
 }
 
-/** Drops the legacy shared key and baselines of sessions older than BASE_TTL_MS. */
+/** Drops the legacy shared keys and baselines of sessions older than BASE_TTL_MS. */
 const pruneBases = async ($: EngineInterface, now: number) => {
   for (const key of await $.store.keys()) {
-    const at = key === 'base' ? 0 : key.startsWith('base:') ? Number(key.slice(5)) : now
+    const at = key === 'base' || key === 'effort' ? 0 : key.startsWith('base:') ? Number(key.slice(5)) : now
     if (now - at > BASE_TTL_MS) await $.store.delete(key)
   }
 }
@@ -162,7 +161,7 @@ const band = async ($: EngineInterface): Promise<Band> => {
     agents: running,
     cacheMs: config.showCache && turnAt === undefined ? cacheRemaining(promptCache, now) : undefined,
     model: modelName(await $.session.model()),
-    level: effort ?? ((await $.store.get('effort')) as string | number | null) ?? undefined,
+    level: (await read($, effort)) ?? undefined,
     version,
     context,
     cost: config.showCost ? cost?.usd : undefined,
@@ -286,7 +285,8 @@ export const register: Register = (on, options) => {
   })
 
   on('session.start', async ($, e, next) => {
-    const proxy = (await $.env.get('ANTHROPIC_BASE_URL')) ?? DEFAULT_PROXY
+    // a trailing slash would ask `//health`, which headroom answers 404, and the band would drop the proxy
+    const proxy = ((await $.env.get('ANTHROPIC_BASE_URL')) ?? DEFAULT_PROXY).replace(/\/+$/, '')
     const { startedAt, cost, context } = await $.session.usage()
     await refreshLimits($, context.window).catch(() => {})
     // count turns from here: the session's earlier cost is no turn's
@@ -378,9 +378,8 @@ export const register: Register = (on, options) => {
 
   on('turn.step', async function* ($, e, next) {
     if (e.agentId === undefined) isStale = true
-    if (e.agentId === undefined && e.effort !== effort) {
-      effort = e.effort
-      await $.store.set('effort', effort ?? null)
+    if (e.agentId === undefined && (e.effort ?? null) !== (await read($, effort))) {
+      await update($, effort, () => e.effort ?? null, { lasts: 'transcript' })
       $.ui.invalidate('ui.render')
     }
     return yield* next(e)
