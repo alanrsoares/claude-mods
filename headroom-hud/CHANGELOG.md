@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/alanrsoares/claude-mods/compare/headroom-hud-v0.8.1...headroom-hud-v0.8.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **headroom-hud:** strip proxy URL slash, scope effort ([#26](https://github.com/alanrsoares/claude-mods/issues/26)) ([de1f314](https://github.com/alanrsoares/claude-mods/commit/de1f31487e93e5ae15bb349a95759b4ecfbf3f04))
+
 ## [0.8.1](https://github.com/alanrsoares/claude-mods/compare/headroom-hud-v0.8.0...headroom-hud-v0.8.1) (2026-12-01)
 
 
