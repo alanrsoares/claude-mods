@@ -13,7 +13,7 @@ const STATS = JSON.stringify({
   },
 })
 
-const start = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], health: string) => {
+const start = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], health: string, proxy = 'http://proxy') => {
   const urls: string[] = []
   const keys: string[] = []
   const state: Record<string, unknown> = {}
@@ -26,7 +26,7 @@ const start = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], he
     state[e.key] = e.value
     return next(e)
   })
-  on('env.get', () => ({ value: 'http://proxy' }))
+  on('env.get', () => ({ value: proxy }))
   on('session.usage', () => ({ value: { startedAt: 1, context: { percent: 10, window: 200_000 }, rateLimits: [] } }))
   on('session.start', (_, e) => e)
   on('clock.now', () => ({ value: Date.now() }))
@@ -56,8 +56,30 @@ test('a proxy that is not headroom stops the polling', async ($, on) => {
 test('headroom is polled once, and the legacy shared baseline is dropped', async ($, on) => {
   const { urls, keys, state } = await start($, on, '{"service":"headroom-proxy","version":"0.42.0"}')
   expect(urls.slice(0, 2)).toEqual(['http://proxy/health', 'http://proxy/stats'])
-  expect(keys).toEqual(['base'])
+  expect(keys).toEqual(['base', 'effort'])
   expect((state.headroom as { requests: number }).requests).toBe(7)
+})
+
+test('a trailing slash on the proxy URL still reaches /health', async ($, on) => {
+  const { urls, state } = await start($, on, '{"service":"headroom-proxy","version":"0.42.0"}', 'http://proxy//')
+  expect(urls.slice(0, 2)).toEqual(['http://proxy/health', 'http://proxy/stats'])
+  expect(state.other).toBeUndefined()
+})
+
+test('the main loop effort is kept per session, with the transcript', async ($, on) => {
+  const writes: { key: string; value: unknown; lasts?: string }[] = []
+  on('state.set', ($, e, next) => {
+    writes.push({ key: e.key, value: e.value, lasts: e.lasts })
+    return next(e)
+  })
+  on('ui.invalidate', () => ({ value: undefined }))
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as never, usage: null }
+  })
+  const step = (effort?: 'high' | 'low') => $.turn.step({ turnId: 't', index: 0, model: 'opus', effort, messageCount: 1 })
+  for await (const _ of step('high'));
+  for await (const _ of step('high'));
+  expect(writes.filter(w => w.key === 'effort')).toEqual([{ key: 'effort', value: 'high', lasts: 'transcript' }])
 })
 
 test('a newer headroom on PyPI toasts', async ($, on) => {
@@ -109,14 +131,14 @@ test('a declined or empty compaction does not run', async ($, on) => {
   expect(kept).toEqual([])
 })
 
-test('the model hears once that context crossed 75%', async ($, on) => {
+test('the model hears once that context crossed 90%', async ($, on) => {
   on('turn.complete', () => ({ text: 'done' }))
-  on('session.usage', usage(80))
+  on('session.usage', usage(92))
   on('ui.toast', () => ({ value: undefined }))
   on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
   await $.turn.complete(turn)
   const submit = () => $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
-  expect((await submit()).context?.join('')).toContain('80% full')
+  expect((await submit()).context?.join('')).toContain('92% full')
   expect((await submit()).context).toBeUndefined()
 })
 
@@ -129,19 +151,21 @@ test('settings autoCompactWindow caps the effective window and triggers the nudg
   on('env.get', () => ({ value: undefined }))
   on('settings.read', () => ({ value: { autoCompactWindow: 200_000 } }))
   on('session.usage', () => ({
-    value: { startedAt: 1, context: { percent: 16, tokens: 160_000, window: 1_000_000 }, rateLimits: [] },
+    value: { startedAt: 1, context: { percent: 18, tokens: 184_000, window: 1_000_000 }, rateLimits: [] },
   }))
   on('session.measure', (_, e) => e)
   on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
 
   await $.session.measure({
-    context: { percent: 16, tokens: 160_000, window: 1_000_000 },
+    context: { percent: 18, tokens: 184_000, window: 1_000_000 },
     rateLimits: [],
     changed: ['context'],
   })
-  expect(toasts.at(-1)).toBe('◧ context 80% — consider /compact')
+  expect(toasts.at(-1)).toBe(
+    '◧ context 92% — at the next task boundary, prefer /clear and a short handoff; /compact only to continue this task',
+  )
   const submitted = await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
-  expect(submitted.context?.join('')).toContain('80% full')
+  expect(submitted.context?.join('')).toContain('92% full')
 })
 
 test('config.set toggles headroom-hud visibility live and invalidates ui.render', async ($, on) => {

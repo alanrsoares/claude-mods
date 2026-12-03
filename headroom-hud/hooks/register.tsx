@@ -48,6 +48,8 @@ const other = atom({ plugin: 'headroom-hud', key: 'other' } as const, false)
 const nudge = atom({ plugin: 'headroom-hud', key: 'nudge' } as const, false)
 const queued = atom({ plugin: 'headroom-hud', key: 'queued' } as const, null)
 const dismissed = atom({ plugin: 'headroom-hud', key: 'dismissed' } as const, false)
+// per session, unlike `$.store`; kept with the transcript, so a reload or resume shows it before the first request
+const effort = atom({ plugin: 'headroom-hud', key: 'effort' } as const, null)
 
 const TOOL_ID = 'mcp__headroom-hud__compact'
 const PANE = 'hud'
@@ -64,9 +66,6 @@ let breath: Timer | undefined
 const COMPACT = '[compact]'
 const PAD = 1 // cells between the dock's borders and the text, each side
 
-// The main loop's effort as its last request carried it; the session API does not expose it.
-// Also kept in the store, so the band shows it again after a reload, before the first request.
-let effort: string | number | undefined
 let version: string | undefined
 /** This mod's own version, from its plugin.json; the pane's corner shows it. */
 let modVersion: string | undefined
@@ -81,8 +80,9 @@ let isStale = true
 // The dock width last asked for; the pane asks again when its widest line changes.
 let asked: number | undefined
 
-const COMPACT_AT = 75
-const REARM_BELOW = 50
+// a compaction re-writes its summary at the cache-write rate and pays back only after ~50 turns: nudge late
+const COMPACT_AT = 90
+const REARM_BELOW = 65
 
 /** Resolves effective context window, auto-compact threshold, and top categories without API calls. */
 const refreshLimits = async ($: EngineInterface, fallbackWindow?: number) => {
@@ -114,16 +114,16 @@ const warnContext = async ($: EngineInterface, rawContext?: SessionContextUsage)
   if (pct >= nudgeAt && !hasWarned) {
     await update($, warned, () => true)
     await update($, nudge, () => true)
-    $.ui.toast(`◧ context ${pct}% — consider /compact`)
+    $.ui.toast(`◧ context ${pct}% — at the next task boundary, prefer /clear and a short handoff; /compact only to continue this task`)
   } else if (pct < rearm && hasWarned) {
     await update($, warned, () => false)
   }
 }
 
-/** Drops the legacy shared key and baselines of sessions older than BASE_TTL_MS. */
+/** Drops the legacy shared keys and baselines of sessions older than BASE_TTL_MS. */
 const pruneBases = async ($: EngineInterface, now: number) => {
   for (const key of await $.store.keys()) {
-    const at = key === 'base' ? 0 : key.startsWith('base:') ? Number(key.slice(5)) : now
+    const at = key === 'base' || key === 'effort' ? 0 : key.startsWith('base:') ? Number(key.slice(5)) : now
     if (now - at > BASE_TTL_MS) await $.store.delete(key)
   }
 }
@@ -162,7 +162,7 @@ const band = async ($: EngineInterface): Promise<Band> => {
     agents: running,
     cacheMs: config.showCache && turnAt === undefined ? cacheRemaining(promptCache, now) : undefined,
     model: modelName(await $.session.model()),
-    level: effort ?? ((await $.store.get('effort')) as string | number | null) ?? undefined,
+    level: (await read($, effort)) ?? undefined,
     version,
     context,
     cost: config.showCost ? cost?.usd : undefined,
@@ -274,7 +274,7 @@ export const register: Register = (on, options) => {
     if (e.command || e.isMeta || !(await read($, nudge))) return next(e)
     await update($, nudge, () => false)
     const { context } = effectiveContext((await $.session.usage()).context, contextLimits, COMPACT_AT)
-    const line = `Context is ${context.percent ?? '?'}% full. At the next seam (task done, nothing half-edited), call ${TOOL_ID} with what the summary must keep.`
+    const line = `Context is ${context.percent ?? '?'}% full. Do not queue a compaction mid-task. At the next seam (task done, nothing half-edited), suggest the user run /clear with a short handoff. Call ${TOOL_ID}, with what the summary must keep, only if the work must continue in this session.`
     return next({ ...e, context: [...(e.context ?? []), line] })
   }).catch((_$, e, next) => next(e))
 
@@ -286,7 +286,8 @@ export const register: Register = (on, options) => {
   })
 
   on('session.start', async ($, e, next) => {
-    const proxy = (await $.env.get('ANTHROPIC_BASE_URL')) ?? DEFAULT_PROXY
+    // a trailing slash would ask `//health`, which headroom answers 404, and the band would drop the proxy
+    const proxy = ((await $.env.get('ANTHROPIC_BASE_URL')) ?? DEFAULT_PROXY).replace(/\/+$/, '')
     const { startedAt, cost, context } = await $.session.usage()
     await refreshLimits($, context.window).catch(() => {})
     // count turns from here: the session's earlier cost is no turn's
@@ -304,7 +305,7 @@ export const register: Register = (on, options) => {
       .register({
       name: 'compact',
       description:
-        'Queue a compaction of this conversation. Call it only at a seam (a task is done and nothing is half-edited), when context is high or the next request is unrelated. The user confirms after your turn ends.',
+        'Queue a compaction of this conversation. Never call it mid-task. At a seam (a task is done and nothing is half-edited), prefer to suggest /clear with a short handoff; call this only when the work must continue in this session. The user confirms after your turn ends.',
       inputSchema: {
         type: 'object',
         properties: { keep: { type: 'string', description: 'What the summary must keep in full: open tasks, decisions, paths.' } },
@@ -378,9 +379,8 @@ export const register: Register = (on, options) => {
 
   on('turn.step', async function* ($, e, next) {
     if (e.agentId === undefined) isStale = true
-    if (e.agentId === undefined && e.effort !== effort) {
-      effort = e.effort
-      await $.store.set('effort', effort ?? null)
+    if (e.agentId === undefined && (e.effort ?? null) !== (await read($, effort))) {
+      await update($, effort, () => e.effort ?? null, { lasts: 'transcript' })
       $.ui.invalidate('ui.render')
     }
     return yield* next(e)
