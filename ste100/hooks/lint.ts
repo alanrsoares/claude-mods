@@ -3,14 +3,13 @@ export const MAX_SENTENCES = 6
 
 export type Report = { long: string[]; passive: number; dense: number }
 
-// Code, links, paths and quotes are exempt from STE100: drop them before counting.
+// Code and quotes are exempt from STE100: a span with spaces counts as one word, `x`.
+// Paths and URLs are one word already, so they stay as written for the block quote.
 // Table pipes and bold markers would join sentences, so split on or drop them too.
 const stripExempt = (text: string) =>
   text
     .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`[^`]*`/g, 'x')
-    .replace(/https?:\/\/\S+/g, 'x')
-    .replace(/\S*\/\S*/g, 'x')
+    .replace(/`[^`]*`/g, m => (/\s/.test(m) ? 'x' : m))
     .replace(/"[^"\n]*"/g, 'x')
     .replace(/\*\*|__/g, '')
     .replace(/\|/g, '\n')
@@ -48,5 +47,6 @@ export const blockReason = (r: Report): string | undefined =>
     ? undefined
     : [
         `STE100: ${r.long.length} sentence(s) have more than ${MAX_WORDS} words. Send the answer again with each one split or cut:`,
+        'In the quotes, x stands for code or quoted text, and bold markers are removed.',
         ...r.long.map(s => `- ${s}`),
       ].join('\n')

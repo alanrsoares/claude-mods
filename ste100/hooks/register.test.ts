@@ -31,6 +31,17 @@ test('lint exempts code, paths and quotes', () => {
   expect(lint(`It said "${words}" twice.`).long).toEqual([])
 })
 
+test('lint quotes paths and one-word code as written', () => {
+  const s = `Edit \`src/a.ts\` and the file at src/a/b.ts and https://x.io/y so that this sentence goes on and on past the limit of twenty five words for one sentence in a reply.`
+  expect(lint(s).long).toEqual([s])
+})
+
+test('lint stays fast on a long token', () => {
+  const t = performance.now()
+  lint('a'.repeat(50_000))
+  expect(performance.now() - t).toBeLessThan(100)
+})
+
 test('blocks a long answer once and quotes the long sentence', async ($, on) => {
   engine(on)
   const out = await stop($, `${SHORT} ${LONG}`)
