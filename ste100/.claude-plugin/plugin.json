@@ -1,0 +1,11 @@
+{
+  "name": "ste100",
+  "version": "0.2.0",
+  "description": "Lints answers for ASD-STE100 sentence length and has the model rewrite an answer once when a sentence goes over 25 words.",
+  "author": {
+    "name": "Alan R. Soares"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/alanrsoares/claude-mods",
+  "homepage": "https://github.com/alanrsoares/claude-mods/tree/main/ste100"
+}

@@ -52,6 +52,17 @@
       "homepage": "https://github.com/alanrsoares/claude-mods/tree/main/laya-router"
     },
     {
+      "name": "ste100",
+      "source": "./ste100",
+      "description": "Lints answers for ASD-STE100 sentence length and has the model rewrite an answer once when a sentence goes over 25 words.",
+      "version": "0.2.0",
+      "author": {
+        "name": "Alan R. Soares"
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/alanrsoares/claude-mods/tree/main/ste100"
+    },
+    {
       "name": "verify-gate",
       "source": "./verify-gate",
       "description": "Asks before git commit or gh pr create while edited code has not passed a check command since its last edit.",
