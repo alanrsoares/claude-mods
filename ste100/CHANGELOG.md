@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/alanrsoares/claude-mods/compare/ste100-v0.2.0...ste100-v0.3.0) (2026-12-13)
+
+
+### Features
+
+* **ste100:** restore mod with a Stop rewrite gate ([#29](https://github.com/alanrsoares/claude-mods/issues/29)) ([e8e5b52](https://github.com/alanrsoares/claude-mods/commit/e8e5b523f32b3b69d48e2a553b63f6620f97b4b3))
+
 ## [0.2.0](https://github.com/alanrsoares/claude-mods/compare/ste100-v0.1.0...ste100-v0.2.0) (2026-11-04)
 
 
