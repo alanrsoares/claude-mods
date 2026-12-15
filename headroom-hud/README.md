@@ -15,7 +15,7 @@ HUD band above the prompt (and docked side pane) showing model/effort, context u
 
 - `/hud`: toggle the side pane at any width.
 - `/compact` (no args) or `[compact]`: asks Haiku for main session topics so you can pick what to keep before compacting.
-- **Context nudge**: at 90% context, or 5 points before auto-compact if that comes first, toasts once. The next prompt tells the model to suggest `/clear` at the next seam, or to queue a compaction via `mcp__headroom-hud__compact` if the work must continue. You confirm after the turn. Rearms below 65%.
+- **Context nudge**: at 90% context, or 5 points before auto-compact if that comes first, toasts once. The next prompt tells the model to suggest `/clear` at the next seam, or to queue a compaction via `mcp__headroom-hud__compact` if the work must continue. You confirm after the turn. Rearms below 65%, or 15 points under the nudge point if that is lower.
 
 ## Configuration
 
