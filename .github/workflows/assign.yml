@@ -1,9 +1,10 @@
-# Assigns every new PR to the repo owner. pull_request_target gives the token
-# write access on fork PRs; the job checks out no code, so that is safe.
+# Assigns every new PR to the repo owner. GitHub restricts pull_request_target
+# on public repos, so this uses pull_request: fork PRs get a read-only token and
+# stay unassigned.
 name: Assign
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review]
 
 permissions:
