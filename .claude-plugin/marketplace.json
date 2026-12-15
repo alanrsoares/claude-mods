@@ -55,7 +55,7 @@
       "name": "pr-line",
       "source": "./pr-line",
       "description": "Status line row for the branch's open PR: unresolved threads, review decision, CI checks, merge state and branch.",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "author": {
         "name": "Alan R. Soares"
       },
@@ -77,7 +77,7 @@
       "name": "verify-gate",
       "source": "./verify-gate",
       "description": "Asks before git commit or gh pr create while edited code has not passed a check command since its last edit.",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "author": {
         "name": "Alan R. Soares"
       },
