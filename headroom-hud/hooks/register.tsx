@@ -23,7 +23,7 @@ import {
   NO_SPEND,
   positiveNumber,
   record,
-  heat,
+  contextHeat,
   exhale,
   parse,
   parseConfig,
@@ -165,6 +165,7 @@ const band = async ($: EngineInterface): Promise<Band> => {
     level: (await read($, effort)) ?? undefined,
     version,
     context,
+    compactAt: threshold !== undefined && context.window > 0 ? Math.round((threshold / context.window) * 100) : undefined,
     cost: config.showCost ? cost?.usd : undefined,
     stats: isOther ? 'other' : await read($, headroom),
     spin: turnAt === undefined ? undefined : SPIN[Math.floor((now - turnAt) / GLYPH_MS) % SPIN.length],
@@ -209,6 +210,12 @@ const compactNow = async ($: EngineInterface) => {
 const pressCompact = ($: EngineInterface) => () =>
   void compactNow($).catch((err: unknown) => $.ui.toast(`◧ compaction failed: ${err instanceof Error ? err.message : err}`))
 
+/** The button stays dim while context is green: it asks for a press only once compaction nears. */
+const buttonStyle = (b: Band) => {
+  const color = contextHeat(b)
+  return color === undefined || color === 'green' ? { dimColor: true } : { color, dimColor: b.faint }
+}
+
 /** Cells the compact button takes after a row: the gap, then the label. */
 const BUTTON_CELLS = 1 + COMPACT.length
 
@@ -216,9 +223,8 @@ const BUTTON_CELLS = 1 + COMPACT.length
 const strip = (
   { Box, Button, Text }: Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Button' | 'Text'>,
   lines: Seg[][],
-  pct: number | undefined,
+  b: Band,
   onCompact: () => void,
-  faint = false,
 ) => (
   <Box flexDirection="column">
     {lines.map((segs, i) => (
@@ -231,7 +237,7 @@ const strip = (
           ))}
         </Text>
         {i === 0 && <Button key="compact" plain label={COMPACT} onPress={onCompact}>
-          <Text color={pct === undefined ? undefined : heat(pct)} dimColor={pct === undefined || faint}>
+          <Text {...buttonStyle(b)}>
             {COMPACT}
           </Text>
         </Button>}
@@ -438,7 +444,7 @@ export const register: Register = (on, options) => {
     const compact = pressCompact($)
     const b = await band($)
     if (e.props.placement === 'inline')
-      return strip($.ui.resolve(e), stack(b, e.props.bodyColumns - BUTTON_CELLS), b.context.percent, compact, b.faint)
+      return strip($.ui.resolve(e), stack(b, e.props.bodyColumns - BUTTON_CELLS), b, compact)
     const lines = rows(b)
     const pct = b.context.percent
     const pctText = pct === undefined ? '–' : `${pct}%`
@@ -450,7 +456,7 @@ export const register: Register = (on, options) => {
       void $.ui.open({ id: PANE, title: 'Headroom', columns: need }).catch(() => {})
     }
     const { Box, Button, Text } = $.ui.resolve(e)
-    const color = pct === undefined ? undefined : heat(pct)
+    const color = contextHeat(b)
     const isDock = e.props.placement !== 'widget'
     // the title, the gauge and the lines take a row each; the version takes a free row, or none
     const hasRoom = 2 + lines.length < e.props.scroll.bodyRows
@@ -468,7 +474,7 @@ export const register: Register = (on, options) => {
             {pctText}
           </Text>
           <Button key="compact" plain label={COMPACT} onPress={compact}>
-          <Text color={pct === undefined ? undefined : heat(pct)} dimColor={pct === undefined || b.faint}>
+          <Text {...buttonStyle(b)}>
             {COMPACT}
           </Text>
         </Button>
@@ -516,6 +522,6 @@ export const register: Register = (on, options) => {
 
     const compact = pressCompact($)
     const b = await band($)
-    return strip($.ui.resolve(e), stack(b, e.props.bodyColumns - BUTTON_CELLS), b.context.percent, compact, b.faint)
+    return strip($.ui.resolve(e), stack(b, e.props.bodyColumns - BUTTON_CELLS), b, compact)
   })
 }
