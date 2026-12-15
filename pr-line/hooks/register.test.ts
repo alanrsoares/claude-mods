@@ -6,10 +6,12 @@ const REPLY = JSON.stringify({
 })
 
 let drawn: string | null | undefined
+let copied: string[] = []
 
 const start = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], exitCode = 0) => {
   const runs: string[][] = []
   drawn = undefined
+  copied = []
   // what the mod hands the engine to draw: the test's hook sits beneath the mod's
   on('ui.render', { component: 'StatusLine' }, (_, e, next) => ((drawn = e.props.text), next(e)))
   on('process.run', (_, e) => {
@@ -17,6 +19,8 @@ const start = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], ex
     return { value: { exitCode, stdout: exitCode ? '' : REPLY, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('clock.every', () => new Promise(() => {}))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.copy', (_, e) => (copied.push(e.text), { value: { isCopied: true } }))
   on('session.start', (_, e) => e)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   return runs
@@ -26,6 +30,9 @@ const status = async ($: Parameters<TestBody>[0], text: string | null) => {
   await $.ui.render({ component: 'StatusLine', props: { text, isManaged: false, isWorking: false, maxRows: 5, columns: 120 } } as never)
   return drawn ?? ''
 }
+
+const copyBranch = ($: Parameters<TestBody>[0]) =>
+  $.command.run({ command: 'copy-branch', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
 
 test('the PR row goes under the status command output', async ($, on) => {
   const runs = await start($, on)
@@ -38,4 +45,16 @@ test('the PR row goes under the status command output', async ($, on) => {
 test('no row when gh fails', async ($, on) => {
   await start($, on, 1)
   expect(await status($, 'my status')).not.toContain('feat/x')
+})
+
+test('/copy-branch copies the open PR branch', async ($, on) => {
+  await start($, on)
+  expect((await copyBranch($)).text).toBe('Copied feat/x')
+  expect(copied).toEqual(['feat/x'])
+})
+
+test('/copy-branch copies nothing with no open PR', async ($, on) => {
+  await start($, on, 1)
+  expect((await copyBranch($)).text).toBe('No open PR on this branch.')
+  expect(copied).toEqual([])
 })

@@ -10,9 +10,13 @@ Adds a row under the status line for the current branch's open pull request. The
 - **Review**: GitHub's review decision (`✓ approved`, `✗ changes requested`, `○ review required`), or the approval count when the repo requires none.
 - **CI**: `✓` when all checks pass, `⋯ n/total` while some run, `✗ n/total` when some fail. Left out when the PR has no checks.
 - **Merge state**: `conflicts` or `behind base`, when GitHub reports one.
-- **Branch**: last, so a narrow footer cuts it first.
+- **Branch**: last, so a narrow footer cuts it first. A click opens the PR on GitHub, in a terminal that supports OSC 8 links.
 
 The row keeps your `statusLine` command's output above it. It shows nothing when the branch has no open PR, or when `gh` is missing or not signed in.
+
+## Copy the branch
+
+`/copy-branch` copies the open PR's full branch name. The status line takes no buttons, so a click on the branch cannot copy it.
 
 ## Refresh
 
