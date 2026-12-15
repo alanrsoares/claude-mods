@@ -20,7 +20,7 @@
       "type": "string",
       "title": "Check commands",
       "description": "Regex on a Bash command. When a match exits 0, the session is verified.",
-      "default": "\\b(bun|npm|pnpm|yarn)\\s+(run\\s+)?(check|test|lint|typecheck|verify)\\b|\\bcargo\\s+(test|check|clippy)\\b|\\bgo\\s+(test|vet)\\b|\\bpytest\\b|\\bmake\\s+(check|test)\\b"
+      "default": "\\b(bun|npm|pnpm|yarn)\\s+(run\\s+)?(check|test|lint|typecheck|verify)\\b|\\bcargo\\s+(test|check|clippy)\\b|\\bgo\\s+(test|vet)\\b|\\bpytest\\b|\\bmake\\s+(check|test)\\b|\\bfanout\\b"
     },
     "ship": {
       "type": "string",
