@@ -33,7 +33,7 @@
       "name": "headroom-hud",
       "source": "./headroom-hud",
       "description": "HUD band and side pane: model/effort, context gauge, session cost, headroom proxy savings, and guided /compact.",
-      "version": "0.8.2",
+      "version": "0.9.0",
       "author": {
         "name": "Alan R. Soares"
       },
@@ -55,7 +55,7 @@
       "name": "pr-line",
       "source": "./pr-line",
       "description": "Status line row for the branch's open PR: unresolved threads, review decision, CI checks, merge state and branch.",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": {
         "name": "Alan R. Soares"
       },

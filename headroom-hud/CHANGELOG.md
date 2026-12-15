@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/alanrsoares/claude-mods/compare/headroom-hud-v0.8.2...headroom-hud-v0.9.0) (2026-12-15)
+
+
+### Features
+
+* **headroom-hud:** heat context against auto-compact ([#31](https://github.com/alanrsoares/claude-mods/issues/31)) ([5964597](https://github.com/alanrsoares/claude-mods/commit/596459742eadfda17c1662980df51f448f277a30))
+
 ## [0.8.2](https://github.com/alanrsoares/claude-mods/compare/headroom-hud-v0.8.1...headroom-hud-v0.8.2) (2026-12-03)
 
 
