@@ -92,6 +92,21 @@
         }
       ]
     },
+    "pr-line": {
+      "component": "pr-line",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": ".claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "/.claude-plugin/marketplace.json",
+          "jsonpath": "$.plugins[?(@.name=='pr-line')].version"
+        }
+      ]
+    },
     "ste100": {
       "component": "ste100",
       "extra-files": [

@@ -3,6 +3,7 @@
   "bash-tidy": "0.2.0",
   "headroom-hud": "0.8.2",
   "laya-router": "0.4.0",
+  "pr-line": "0.1.0",
   "ste100": "0.3.0",
   "verify-gate": "0.2.0"
 }
