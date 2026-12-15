@@ -91,3 +91,10 @@ test('options narrow the watch and name the check', { options: { watch: '(^|/)ap
   await $.tool.call({ tool: 'Bash', command: 'fanout check --bail' })
   expect(await ship($)).toBe('allow')
 })
+
+test('a direct fanout call verifies', async ($, on) => {
+  engine(on)
+  await $.tool.call(edit('/r/src/a.ts'))
+  await $.tool.call({ tool: 'Bash', command: 'fanout --since main' })
+  expect(await ship($)).toBe('allow')
+})
