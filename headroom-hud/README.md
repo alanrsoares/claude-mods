@@ -7,14 +7,15 @@ HUD band above the prompt (and docked side pane) showing model/effort, context u
 ## What it shows
 
 - **Band / side pane**: model, effort, context gauge (respecting `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`), session cost, running subagents, proxy savings/version, and a `[compact]` button. Auto-docks as a side pane in fullscreen terminals `≥144` cols (adding top context categories, turns-left estimate, session age, prompt-cache warmth countdown, turn-cost sparkline, and 5h/7d rate-limit windows) and hides the band.
-- **Proxy metrics**: `Δ` is proxy traffic since session start (across concurrent sessions); `Σ` is lifetime total and cache discount.
+- **Colors**: the context gauge heats green → yellow → red against the auto-compact point, not the full window. `[compact]` stays dim while context is green. `⛁` is prompt-cache warmth; it turns yellow under 1 minute and when cold.
+- **Proxy metrics**: `Δ` is proxy traffic since session start (across concurrent sessions); `Σ` is lifetime total, plus the provider cache discount. A proxy that stops answering shows `○ down`.
 - **Update check**: toasts once per PyPI release when `headroom-ai` is newer than the running proxy.
 
 ## Commands & compaction
 
 - `/hud`: toggle the side pane at any width.
 - `/compact` (no args) or `[compact]`: asks Haiku for main session topics so you can pick what to keep before compacting.
-- **Context nudge**: past 75% context, toasts once and nudges the model to queue compaction at the next clean seam via `mcp__headroom-hud__compact`; you confirm after the turn (rearms below 50%).
+- **Context nudge**: at 90% context, or 5 points before auto-compact if that comes first, toasts once. The next prompt tells the model to suggest `/clear` at the next seam, or to queue a compaction via `mcp__headroom-hud__compact` if the work must continue. You confirm after the turn. Rearms below 65%, or 15 points under the nudge point if that is lower.
 
 ## Configuration
 

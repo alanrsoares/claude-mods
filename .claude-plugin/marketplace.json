@@ -4,7 +4,7 @@
     "name": "Alan R. Soares"
   },
   "metadata": {
-    "description": "Claude Code mods: agent gate, bash tidy, headroom HUD, laya router, STE100, verify gate."
+    "description": "Claude Code mods: agent gate, bash tidy, headroom HUD, laya router, PR line, STE100, verify gate."
   },
   "plugins": [
     {
@@ -50,6 +50,17 @@
       },
       "license": "MIT",
       "homepage": "https://github.com/alanrsoares/claude-mods/tree/main/laya-router"
+    },
+    {
+      "name": "pr-line",
+      "source": "./pr-line",
+      "description": "Status line row for the branch's open PR: unresolved threads, review decision, CI checks, merge state and branch.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Alan R. Soares"
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/alanrsoares/claude-mods/tree/main/pr-line"
     },
     {
       "name": "ste100",

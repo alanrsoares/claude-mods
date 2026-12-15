@@ -1,0 +1,41 @@
+import { expect, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
+
+const REPLY = JSON.stringify({
+  data: { repository: { pullRequests: { nodes: [{ headRefName: 'feat/x', mergeStateStatus: 'CLEAN', reviewThreads: { nodes: [{ isResolved: false }] } }] } } },
+})
+
+let drawn: string | null | undefined
+
+const start = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], exitCode = 0) => {
+  const runs: string[][] = []
+  drawn = undefined
+  // what the mod hands the engine to draw: the test's hook sits beneath the mod's
+  on('ui.render', { component: 'StatusLine' }, (_, e, next) => ((drawn = e.props.text), next(e)))
+  on('process.run', (_, e) => {
+    runs.push([...e.argv])
+    return { value: { exitCode, stdout: exitCode ? '' : REPLY, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('clock.every', () => new Promise(() => {}))
+  on('session.start', (_, e) => e)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  return runs
+}
+
+const status = async ($: Parameters<TestBody>[0], text: string | null) => {
+  await $.ui.render({ component: 'StatusLine', props: { text, isManaged: false, isWorking: false, maxRows: 5, columns: 120 } } as never)
+  return drawn ?? ''
+}
+
+test('the PR row goes under the status command output', async ($, on) => {
+  const runs = await start($, on)
+  expect(runs[0]?.slice(0, 3)).toEqual(['gh', 'api', 'graphql'])
+  const [own, row] = (await status($, 'my status')).split('\n')
+  expect(own).toBe('my status')
+  expect(row?.replace(/\x1b\[\d+m/g, '')).toBe('1 open thread · ○ no review · ⎇ feat/x')
+})
+
+test('no row when gh fails', async ($, on) => {
+  await start($, on, 1)
+  expect(await status($, 'my status')).not.toContain('feat/x')
+})

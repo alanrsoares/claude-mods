@@ -148,6 +148,8 @@ export const rateLimitSegs = (r: SessionRateLimit, now: number): Seg[] => {
 export const cacheRemaining = (cache: SessionPromptCache | undefined, now: number) =>
   cache === undefined ? undefined : cache.isWarm && cache.expiresAt !== undefined ? Math.max(0, cache.expiresAt - now) : 0
 
+const CACHE_WARN_MS = 60_000
+
 /** One block a value, each as tall as its share of the largest. */
 export const spark = (xs: readonly number[]) => {
   const max = Math.max(...xs)
@@ -199,7 +201,15 @@ export const modelName = (id: string) => {
   return legacy ? `${legacy} ${maj}${min ? `.${min}` : ''}` : bare
 }
 
-export const heat = (pct: number) => (pct >= 85 ? 'red' : pct >= 60 ? 'yellow' : 'green')
+/** Green, yellow, red as `pct` nears `at`: context heats against the auto-compact point, not the full window. */
+export const heat = (pct: number, at = 100) => {
+  const r = (pct * 100) / at
+  return r >= 85 ? 'red' : r >= 60 ? 'yellow' : 'green'
+}
+
+/** The context percent's color; undefined before the first measure. */
+export const contextHeat = ({ context, compactAt }: Pick<Band, 'context' | 'compactAt'>) =>
+  context.percent === undefined ? undefined : heat(context.percent, compactAt)
 
 const BREATH_MS = 2400
 /** True on the dim half of a slow breath: `(1 - cos)/2` below one half. */
@@ -308,6 +318,8 @@ export type Band = {
   level: string | number | undefined
   version: string | undefined
   context: { percent?: number; tokens?: number; window: number }
+  /** Percent of the window where auto-compact fires, when known. */
+  compactAt?: number
   cost: number | undefined
   /** Milliseconds since the session began, wall clock. */
   elapsed?: number
@@ -359,19 +371,19 @@ const proxySegs = (stats: Headroom | null, t: Tier, spin?: string): Seg[] => {
   const detail = [
     t.requests && ` · ${since.requests}req`,
     t.totals &&
-      ` │ Σ ↓${tokens(stats.tokensSaved)} ${usd(stats.usdSaved)} (${Math.round(stats.savingsPct)}%) ⛁ ${usd(stats.cacheUsd)}`,
+      ` │ Σ ↓${tokens(stats.tokensSaved)} ${usd(stats.usdSaved)} (${Math.round(stats.savingsPct)}%) + ${usd(stats.cacheUsd)} cache`,
   ]
     .filter(Boolean)
     .join('')
   return [
     // Δ: all proxy traffic since this session started, other sessions' too
-    { text: `${dot} Δ↓${tokens(since.tokens)} ${usd(since.usd)}`, color },
+    { text: `${dot} ${stats.isUp ? '' : 'down '}Δ↓${tokens(since.tokens)} ${usd(since.usd)}`, color },
     ...(detail ? [{ text: detail, dim: true as const }] : []),
   ]
 }
 
 /** The band's two halves: the model and context, then the proxy (empty for another proxy). */
-const halves = ({ model, level, version, context, cost, agents, stats, spin, turnMs }: Band, t: Tier): [Seg[], Seg[]] => {
+const halves = ({ model, level, version, context, compactAt, cost, agents, stats, spin, turnMs }: Band, t: Tier): [Seg[], Seg[]] => {
   const pct = context.percent
   const tail = [
     t.tokens && `${tokens(context.tokens ?? 0)}/${tokens(context.window)}`,
@@ -380,7 +392,8 @@ const halves = ({ model, level, version, context, cost, agents, stats, spin, tur
   ]
     .filter(Boolean)
     .join(' · ')
-  const style: Omit<Seg, 'text'> = pct === undefined ? { dim: true } : { color: heat(pct) }
+  const color = contextHeat({ context, compactAt })
+  const style: Omit<Seg, 'text'> = color === undefined ? { dim: true } : { color }
   const bars = t.cells ? [...gauge(pct ?? 0, t.cells, style, turnMs), { text: '  ', ...style }] : []
 
   return [
@@ -458,7 +471,11 @@ export const rows = ({
   const cache =
     cacheMs === undefined
       ? []
-      : [[{ text: cacheMs > 0 ? `  ⛁ warm ${duration(cacheMs)}` : '  ⛁ cold', dim: true as const }]]
+      : [[{
+          text: cacheMs > 0 ? `  ⛁ warm ${duration(cacheMs)}` : '  ⛁ cold',
+          // the next turn re-writes the cache at a higher rate: flag it, not dim it
+          ...(cacheMs < CACHE_WARN_MS ? { color: 'yellow' } : { dim: true as const }),
+        }]]
   const running =
     agents && agents > 0 ? [[{ text: `  ⚡ ${agents} agent${agents === 1 ? '' : 's'}`, color: 'cyan' }]] : []
   const limits = (rateLimits ?? []).map(r => rateLimitSegs(r, now))
@@ -480,10 +497,10 @@ export const rows = ({
   const since = sinceStart(stats)
   return [
     ...lines,
-    [{ text: `  ${stats.isUp ? '●' : '○'} Δ↓${tokens(since.tokens)} ${usd(since.usd)}`, color: stats.isUp ? undefined : 'yellow' }],
+    [{ text: `  ${stats.isUp ? '●' : '○ down'} Δ↓${tokens(since.tokens)} ${usd(since.usd)}`, color: stats.isUp ? undefined : 'yellow' }],
     [{ text: `    ${since.requests} requests`, dim: true }],
     [{ text: `  Σ ↓${tokens(stats.tokensSaved)} ${usd(stats.usdSaved)} (${Math.round(stats.savingsPct)}%)`, dim: true }],
-    [{ text: `  ⛁ ${usd(stats.cacheUsd)} cache`, dim: true }],
+    [{ text: `  + ${usd(stats.cacheUsd)} cache discount`, dim: true }],
   ]
 }
 

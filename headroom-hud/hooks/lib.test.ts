@@ -3,12 +3,14 @@ import { expect, test } from 'claude-code/testing'
 import {
   cacheRemaining,
   compactInstructions,
+  contextHeat,
   duration,
   effectiveContext,
   exhale,
   fit,
   gauge,
   health,
+  heat,
   isNewer,
   latestRelease,
   modelName,
@@ -33,6 +35,7 @@ import {
   width,
 } from './lib'
 import type { Band, Seg } from './lib'
+import type { Headroom } from '../types'
 
 const STATS = JSON.stringify({
   summary: {
@@ -287,4 +290,27 @@ test('parseConfig defaults omitted keys to true and respects boolean overrides',
   expect(cfg.showCost).toBe(false)
   expect(cfg.autoDock).toBe(false)
   expect(cfg.showProxy).toBe(true)
+})
+
+test('context heats against the auto-compact point, not the full window', async () => {
+  expect(heat(70)).toBe('yellow')
+  // auto-compact at 80%: 70% is 87.5% of the way there
+  expect(heat(70, 80)).toBe('red')
+  expect(contextHeat({ context: { percent: 40, window: 200_000 }, compactAt: 80 })).toBe('green')
+  expect(contextHeat({ context: { percent: 50, window: 200_000 }, compactAt: 80 })).toBe('yellow')
+  expect(contextHeat({ context: { window: 200_000 } })).toBeUndefined()
+})
+
+test('pane flags a cooling cache and a down proxy; the discount has no cache glyph', async () => {
+  const text = (b: Band) => rows(b).map(l => l.map(g => g.text).join(''))
+  const cache = (cacheMs: number) => rows({ ...BAND, cacheMs }).flat().find(g => g.text.includes('⛁'))
+  expect(cache(220_000)).toEqual({ text: '  ⛁ warm 3m', dim: true })
+  expect(cache(30_000)).toEqual({ text: '  ⛁ warm 30s', color: 'yellow' })
+  expect(cache(0)).toEqual({ text: '  ⛁ cold', color: 'yellow' })
+  expect(text(BAND).filter(l => l.includes('⛁'))).toEqual([])
+  expect(text(BAND)).toContain('  + $1.25 cache discount')
+
+  const down = { ...BAND, stats: { ...(BAND.stats as Headroom), isUp: false } }
+  expect(text(down).some(l => l.startsWith('  ○ down Δ↓'))).toBe(true)
+  expect(segments(down, TIERS[0]).map(g => g.text).join('')).toContain('○ down Δ↓')
 })

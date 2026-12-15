@@ -8,6 +8,7 @@ Claude Code mods (plugins with hooks), published as one marketplace.
 | <img src="bash-tidy/.claude-plugin/icon.png" alt="" width="28" /> | [`bash-tidy`](bash-tidy/README.md) | Strips redundant `cd`; asks before lone `cat`/`grep`/`sed -i`. |
 | <img src="headroom-hud/.claude-plugin/icon.png" alt="" width="28" /> | [`headroom-hud`](headroom-hud/README.md) | Context gauge, cost, headroom proxy savings, `/hud`, and guided `/compact`. |
 | <img src="laya-router/.claude-plugin/icon.png" alt="" width="28" /> | [`laya-router`](laya-router/README.md) | Rates prompts via `laya-serve` to fill `Agent` tiers, lower effort, or route Opus turns. |
+|  | [`pr-line`](pr-line/README.md) | Adds a status line row for the branch's PR: open threads, review, CI, merge state, branch. |
 | <img src="ste100/.claude-plugin/icon.png" alt="" width="28" /> | [`ste100`](ste100/README.md) | Blocks once for an STE100 rewrite when a sentence has more than 25 words, lints the status line, toggles with `/ste`. |
 | <img src="verify-gate/.claude-plugin/icon.png" alt="" width="28" /> | [`verify-gate`](verify-gate/README.md) | Asks before shipping unverified edits and warns at turn end. |
 
