@@ -1,6 +1,8 @@
 /** What the line shows for the current branch's open PR. The built-in footer already shows its number. */
 export type Pr = {
   branch: string
+  /** The PR's GitHub page, which the branch links to; empty when GitHub sent no https URL. */
+  url: string
   isDraft: boolean
   /** Review threads not resolved yet. */
   threads: number
@@ -13,7 +15,7 @@ export type Pr = {
 
 // shortcut: first 100 threads and checks, 20 reviews; page if a PR ever has more
 export const QUERY = `query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){pullRequests(headRefName:$branch,states:OPEN,first:1){nodes{
-isDraft reviewDecision mergeStateStatus headRefName
+isDraft reviewDecision mergeStateStatus headRefName url
 reviewThreads(first:100){nodes{isResolved}}
 latestOpinionatedReviews(first:20){nodes{state}}
 commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{... on CheckRun{status conclusion} ... on StatusContext{state}}}}}}}}}}}`
@@ -27,6 +29,8 @@ export const ARGV = [
 
 const FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'])
 const PENDING = new Set(['PENDING', 'EXPECTED'])
+// no space or control character, so the URL cannot end the OSC 8 sequence early
+const HTTPS = /^https:\/\/[^\s\x00-\x1f\x7f]+$/
 const DECISIONS = new Set(['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'])
 
 type Node = Record<string, unknown>
@@ -53,6 +57,7 @@ export const parsePr = (text: string): Pr | null => {
   const isPending = (c: Node) => (c.status !== undefined ? c.status !== 'COMPLETED' : PENDING.has(String(c.state)))
   return {
     branch: pr.headRefName,
+    url: typeof pr.url === 'string' && HTTPS.test(pr.url) ? pr.url : '',
     isDraft: pr.isDraft === true,
     threads: nodes(pr.reviewThreads).filter(t => t.isResolved === false).length,
     approvals: nodes(pr.latestOpinionatedReviews).filter(r => r.state === 'APPROVED').length,
@@ -70,6 +75,8 @@ const sgr = (code: number, s: string) => `\x1b[${code}m${s}\x1b[39m`
 const red = (s: string) => sgr(31, s)
 const green = (s: string) => sgr(32, s)
 const yellow = (s: string) => sgr(33, s)
+/** An OSC 8 hyperlink: the terminal opens `href` on click. */
+const link = (href: string, s: string) => (href ? `\x1b]8;;${href}\x1b\\${s}\x1b]8;;\x1b\\` : s)
 
 const review = ({ decision, approvals }: Pr) =>
   decision === 'APPROVED'
@@ -101,7 +108,7 @@ export const line = (pr: Pr) =>
     review(pr),
     ci(pr.checks),
     MERGE[pr.merge],
-    `⎇ ${pr.branch}`,
+    link(pr.url, `⎇ ${pr.branch}`),
   ]
     .filter(Boolean)
     .join(' · ')

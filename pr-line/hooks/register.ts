@@ -6,6 +6,8 @@ const POLL_MS = 60_000
 
 /** The drawn row; undefined with no open PR, no `gh`, or no auth. */
 let row: string | undefined
+/** The open PR's branch, what `/copy-branch` copies. */
+let branch: string | undefined
 let timer: Timer | undefined
 let busy = false
 
@@ -15,6 +17,7 @@ const refresh = async ($: EngineInterface) => {
   try {
     const r = await $.process.run(ARGV, { timeoutMs: 15_000 }).catch(() => undefined)
     const pr = r?.exitCode === 0 ? parsePr(r.stdout) : null
+    branch = pr?.branch
     const next = pr ? line(pr) : undefined
     if (next !== row) {
       row = next
@@ -31,7 +34,15 @@ export const register: Register = on => {
     timer?.cancel()
     timer = $.clock.every(POLL_MS, () => void refresh($))
     void refresh($)
+    // the status line takes no Button, so copying is a command
+    await $.command.register({ name: 'copy-branch', description: "Copy the open PR's branch name" })
     return next(e)
+  })
+
+  on('command.run', { command: 'copy-branch' }, async $ => {
+    if (!branch) return { text: 'No open PR on this branch.', isTextDisplayOnly: true }
+    const r = await $.ui.copy({ text: branch })
+    return { text: r.isCopied ? `Copied ${branch}` : `Could not copy ${branch}: ${r.reason}`, isTextDisplayOnly: true }
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {

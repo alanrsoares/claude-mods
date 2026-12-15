@@ -2,13 +2,14 @@ import { expect, test } from 'claude-code/testing'
 
 import { line, parsePr, TOUCHES_PR } from './lib'
 
-const plain = (s: string) => s.replace(/\x1b\[\d+m/g, '')
+const plain = (s: string) => s.replace(/\x1b\[\d+m|\x1b\]8;;[^\x1b]*\x1b\\/g, '')
 const reply = (pr: object | undefined) => JSON.stringify({ data: { repository: { pullRequests: { nodes: pr ? [pr] : [] } } } })
 const PR = {
   isDraft: false,
   reviewDecision: 'REVIEW_REQUIRED',
   mergeStateStatus: 'BEHIND',
   headRefName: 'feat/x',
+  url: 'https://github.com/o/r/pull/7',
   reviewThreads: { nodes: [{ isResolved: false }, { isResolved: true }, { isResolved: false }] },
   latestOpinionatedReviews: { nodes: [{ state: 'APPROVED' }, { state: 'COMMENTED' }] },
   commits: {
@@ -24,6 +25,7 @@ const PR = {
 test('parsePr counts open threads, approvals and checks', async () => {
   expect(parsePr(reply(PR))).toEqual({
     branch: 'feat/x',
+    url: 'https://github.com/o/r/pull/7',
     isDraft: false,
     threads: 2,
     approvals: 1,
@@ -52,6 +54,14 @@ test('the line leads with what needs attention and ends with the branch', async 
   const clean = parsePr(reply({ ...PR, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', reviewThreads: { nodes: [] }, commits: { nodes: [] } }))!
   expect(plain(line(clean))).toBe('0 threads · ✓ approved · ⎇ feat/x')
   expect(plain(line({ ...clean, isDraft: true, decision: null, approvals: 0, merge: 'DIRTY' }))).toBe('draft · 0 threads · ○ no review · conflicts · ⎇ feat/x')
+})
+
+test('the branch links to the PR, and only to an https URL', async () => {
+  const pr = parsePr(reply(PR))!
+  expect(line(pr)).toContain('\x1b]8;;https://github.com/o/r/pull/7\x1b\\⎇ feat/x\x1b]8;;\x1b\\')
+  const bad = parsePr(reply({ ...PR, url: 'https://x\x07\x1b]8;;evil' }))!
+  expect(bad.url).toBe('')
+  expect(line(bad)).not.toContain('\x1b]8')
 })
 
 test('TOUCHES_PR matches commands that change the PR or the branch', async () => {
