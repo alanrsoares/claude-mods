@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Starts `claude` with the CLAUDE_CONFIG_DIR that ~/.claude/accounts.json gives the current folder.
-import { existsSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 
 import { SHARED, parseRules, pick } from '../hooks/lib'
@@ -19,20 +19,19 @@ const hit = env.CLAUDE_CONFIG_DIR ? undefined : pick(process.cwd(), rules, home)
 if (hit && hit.dir !== base) {
   mkdirSync(hit.dir, { recursive: true })
   for (const name of SHARED) {
-    const to = `${hit.dir}/${name}`
-    const taken = (() => {
-      try {
-        return lstatSync(to), true
-      } catch {
-        return false
-      }
-    })()
-    if (existsSync(`${base}/${name}`) && !taken) symlinkSync(`${base}/${name}`, to)
+    if (!existsSync(`${base}/${name}`)) continue
+    try {
+      symlinkSync(`${base}/${name}`, `${hit.dir}/${name}`)
+    } catch (e) {
+      // the dir already holds it, or a concurrent launch just linked it
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+    }
   }
   env.CLAUDE_CONFIG_DIR = hit.dir
 }
 
-// claude owns Ctrl-C; this wrapper only waits for it
-process.on('SIGINT', () => {})
 const child = Bun.spawn(['claude', ...process.argv.slice(2)], { env, stdio: ['inherit', 'inherit', 'inherit'] })
+// claude owns Ctrl-C; a signal sent to this wrapper alone goes on to claude
+process.on('SIGINT', () => {})
+for (const sig of ['SIGTERM', 'SIGHUP'] as const) process.on(sig, () => child.kill(sig))
 process.exit(await child.exited)

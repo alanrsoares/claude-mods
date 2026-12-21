@@ -21,6 +21,7 @@ A mod cannot change the account of a running session: the sign-in is fixed when 
 - `**` spans folders, `*` and `?` stay inside one folder. `~/dev/acme/**` also matches `~/dev/acme`.
 - A folder that no glob matches keeps the default dir, `~/.claude`.
 - An entry without a string `dir` and a list of string `globs` is ignored.
+- An account name made only of digits, such as `"1"`, is ignored. JSON puts those keys first, so their file order is lost.
 
 ## Launcher
 

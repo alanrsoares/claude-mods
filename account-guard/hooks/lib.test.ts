@@ -25,6 +25,12 @@ test('parseRules drops malformed entries', () => {
   expect(parseRules('[]')).toEqual({})
 })
 
+test('parseRules drops digit-only names, which JSON.parse moves ahead of the rest', () => {
+  const rules = parseRules(JSON.stringify({ work: { dir: '~/w', globs: ['~/**'] }, 1: { dir: '~/1', globs: ['~/**'] } }))
+  expect(pick('/Users/me/x', rules, HOME)?.account).toBe('work')
+  expect(Object.keys(rules)).toEqual(['work'])
+})
+
 test('pick: first account in file order wins', () => {
   expect(pick('/Users/me/dev/acme/api/', RULES, HOME)).toEqual({ account: 'work', dir: '/Users/me/.claude-work' })
   expect(pick('/Users/me/dev/web-acme', RULES, HOME)?.account).toBe('work')

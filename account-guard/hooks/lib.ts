@@ -22,6 +22,8 @@ export const parseRules = (text: string): Rules => {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
   return Object.fromEntries(
     Object.entries(raw).flatMap(([name, a]) =>
+      // JSON.parse puts digit-only keys first, so their file order is lost
+      !/^\d+$/.test(name) &&
       typeof a?.dir === 'string' && Array.isArray(a.globs) && a.globs.every((g: unknown) => typeof g === 'string')
         ? [[name, { dir: a.dir, globs: a.globs }]]
         : [],
