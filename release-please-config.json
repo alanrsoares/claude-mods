@@ -32,6 +32,21 @@
     }
   ],
   "packages": {
+    "account-guard": {
+      "component": "account-guard",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": ".claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "/.claude-plugin/marketplace.json",
+          "jsonpath": "$.plugins[?(@.name=='account-guard')].version"
+        }
+      ]
+    },
     "agent-gate": {
       "component": "agent-gate",
       "extra-files": [
