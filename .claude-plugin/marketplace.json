@@ -4,9 +4,20 @@
     "name": "Alan R. Soares"
   },
   "metadata": {
-    "description": "Claude Code mods: agent gate, bash tidy, headroom HUD, laya router, PR line, STE100, verify gate."
+    "description": "Claude Code mods: account guard, agent gate, bash tidy, headroom HUD, laya router, PR line, STE100, verify gate."
   },
   "plugins": [
+    {
+      "name": "account-guard",
+      "source": "./account-guard",
+      "description": "Starts claude with the account a folder glob picks, and warns in the status line when a session runs under another.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Alan R. Soares"
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/alanrsoares/claude-mods/tree/main/account-guard"
+    },
     {
       "name": "agent-gate",
       "source": "./agent-gate",
