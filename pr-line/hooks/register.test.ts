@@ -5,6 +5,9 @@ const REPLY = JSON.stringify({
   data: { repository: { pullRequests: { nodes: [{ headRefName: 'feat/x', mergeStateStatus: 'CLEAN', reviewThreads: { nodes: [{ isResolved: false }] } }] } } },
 })
 
+// the test runtime has timers; the mod's typings leave them out
+declare const setTimeout: (fn: () => void, ms: number) => unknown
+
 let drawn: string | null | undefined
 let copied: string[] = []
 
@@ -57,4 +60,48 @@ test('/copy-branch copies nothing with no open PR', async ($, on) => {
   await start($, on, 1)
   expect((await copyBranch($)).text).toBe('No open PR on this branch.')
   expect(copied).toEqual([])
+})
+
+test('a refresh asked for during a refresh runs once more after it', async ($, on) => {
+  const runs: ((branch: string) => void)[] = []
+  on('process.run', () => new Promise(done => {
+    runs.push(name => done({ value: { exitCode: 0, stdout: REPLY.replace('feat/x', name), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  }))
+  on('clock.every', () => new Promise(() => {}))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('session.start', (_, e) => e)
+  on('tool.call', () => ({ result: {} as never }))
+  on('ui.copy', (_, e) => ({ value: { isCopied: true, text: e.text } as never }))
+  const settle = () => new Promise<void>(r => setTimeout(r, 20))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git push' })
+  await $.tool.call({ tool: 'Bash', command: 'gh pr create' })
+  await settle()
+  expect(runs).toHaveLength(1)
+  runs[0]!('feat/old')
+  await settle()
+  expect(runs).toHaveLength(2)
+  runs[1]!('feat/new')
+  await settle()
+  expect(runs).toHaveLength(2)
+  expect((await copyBranch($)).text).toBe('Copied feat/new')
+})
+
+test('/copy-branch names the branch it copied when a refresh lands during the copy', async ($, on) => {
+  let reply = 'feat/x'
+  on('process.run', () => ({ value: { exitCode: 0, stdout: REPLY.replace('feat/x', reply), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('clock.every', () => new Promise(() => {}))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('session.start', (_, e) => e)
+  on('tool.call', () => ({ result: {} as never }))
+  const settle = () => new Promise<void>(r => setTimeout(r, 20))
+  on('ui.copy', async () => {
+    reply = 'feat/y'
+    await $.tool.call({ tool: 'Bash', command: 'git switch feat/y' })
+    await settle()
+    return { value: { isCopied: true } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await settle()
+  expect((await copyBranch($)).text).toBe('Copied feat/x')
 })
