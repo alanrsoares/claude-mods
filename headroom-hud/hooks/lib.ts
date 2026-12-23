@@ -1,4 +1,4 @@
-import type { ContextCategory, PluginOptions, SessionMessage, SessionPromptCache, SessionRateLimit } from 'claude-code'
+import type { AgentInfo, ContextCategory, PluginOptions, SessionMessage, SessionPromptCache, SessionRateLimit } from 'claude-code'
 
 import type { CategoryStat, ContextLimits, Headroom, Spend, Totals } from '../types'
 
@@ -150,6 +150,34 @@ export const cacheRemaining = (cache: SessionPromptCache | undefined, now: numbe
 
 const CACHE_WARN_MS = 60_000
 
+/** Why the latest cache miss happened, as short words; an expiry is left out, since `cold` says it. */
+export const missCause = (cache: SessionPromptCache | undefined) =>
+  cache?.lastMissCauses
+    ?.filter(c => !c.startsWith('ttl_expired') && c !== 'unknown')
+    .map(c => c.replace(/_changed$/, '').replaceAll('_', ' '))
+    .join(', ') || undefined
+
+export type AgentRow = { task: string; tokens: number; usd?: number }
+
+/** The agents at work, oldest first. */
+export const agentRows = (agents: readonly AgentInfo[]): AgentRow[] =>
+  agents
+    .filter(a => a.status === 'running' || a.status === 'pending')
+    .sort((a, b) => a.startTime - b.startTime)
+    .map(a => ({ task: a.description, tokens: a.tokenCount, usd: a.cost?.usd }))
+
+const AGENT_ROWS = 3
+const TASK_CELLS = 16
+// Fixed columns: a growing count must not resize the dock.
+const agentSeg = ({ task, tokens: n, usd: cost }: AgentRow): Seg => {
+  const name = [...task.replace(/[\s\p{Cc}]+/gu, ' ').trim()]
+  const clipped = name.length > TASK_CELLS ? `${name.slice(0, TASK_CELLS - 1).join('')}…` : name.join('')
+  return {
+    text: `    ${clipped.padEnd(TASK_CELLS)} ${tokens(n).padStart(5)}${cost === undefined ? '' : ` ${`~${usd(cost)}`.padStart(6)}`}`,
+    dim: true,
+  }
+}
+
 /** One block a value, each as tall as its share of the largest. */
 export const spark = (xs: readonly number[]) => {
   const max = Math.max(...xs)
@@ -164,10 +192,11 @@ export const bar = (pct: number, cells: number) => {
 /** One sweep's length, in ms, at any width: a wide pane and a narrow strip move in step. */
 export const SWEEP_MS = 1600
 
-/** The bar as segments; with `ms` into a turn, a comet sweeps it out and back. */
-export const gauge = (pct: number, cells: number, style: Omit<Seg, 'text'>, ms?: number): Seg[] => {
-  const base = [...bar(pct, cells)]
-  if (ms === undefined || cells < 2) return [{ text: base.join(''), ...style }]
+/** A bar `ms` into a turn, as segments: a comet sweeps it out and back. */
+const comet = ({ text, ...style }: Seg, ms: number): Seg[] => {
+  const base = [...text]
+  const cells = base.length
+  if (cells < 2) return [{ text, ...style }]
   const p = (ms % (2 * SWEEP_MS)) / SWEEP_MS // 0..2: out, then back
   const isOut = p < 1
   const head = Math.round((isOut ? p : 2 - p) * (cells - 1))
@@ -214,6 +243,40 @@ export const contextHeat = ({ context, compactAt }: Pick<Band, 'context' | 'comp
 const BREATH_MS = 2400
 /** True on the dim half of a slow breath: `(1 - cos)/2` below one half. */
 export const exhale = (ms: number) => (1 - Math.cos((2 * Math.PI * ms) / BREATH_MS)) / 2 < 0.5
+
+// Claude Code's own spinner glyphs, out and back
+const SPIN = [...'·✢✳✶✻✶✳✢']
+const GLYPH_MS = 120
+
+/** The segments `ms` into their motion; without this they are the still frame. No motion changes a width. */
+export const animate = (segs: readonly Seg[], ms: number): Seg[] =>
+  segs.flatMap(({ move, ...g }): Seg[] => {
+    if (move === 'comet') return comet(g, ms)
+    if (move === 'spin') return [{ ...g, text: g.text.replace(/[◈…]/, SPIN[Math.floor(ms / GLYPH_MS) % SPIN.length]!) }]
+    return [move === 'breath' && exhale(ms) ? { ...g, dim: true } : g]
+  })
+
+/** Marks a segment to move while `isOn`. */
+const moving = (seg: Seg, move: Motion, isOn: boolean | undefined): Seg => (isOn ? { ...seg, move } : seg)
+
+/** The side pane's title: the badge, then the context percent. */
+export const title = (b: Band): Seg[] => {
+  const pct = b.context.percent
+  return [
+    moving({ text: ' ◈ ', color: 'black', bg: 'cyan' }, 'spin', b.isRunning),
+    { text: ' ' },
+    percent(b, pct === undefined ? { dim: true } : { color: contextHeat(b) }),
+  ]
+}
+
+const percent = ({ context, isUrgent }: Band, style: Omit<Seg, 'text'>) =>
+  moving({ text: context.percent === undefined ? '–' : `${context.percent}%`, ...style }, 'breath', isUrgent)
+
+/** The context gauge; a comet sweeps it while the main turn runs. */
+export const gauge = (b: Band, cells: number): Seg => {
+  const color = contextHeat(b)
+  return moving({ text: bar(b.context.percent ?? 0, cells), ...(color === undefined ? { dim: true } : { color }) }, 'comet', b.isRunning)
+}
 
 export const DOWN: Headroom = {
   isUp: false,
@@ -333,21 +396,24 @@ export type Band = {
   rateLimits?: readonly SessionRateLimit[]
   /** Current wall-clock ms, for rate-limit reset countdowns. */
   now?: number
-  /** Running/pending subagent count. */
-  agents?: number
+  /** The subagents at work. */
+  agents?: readonly AgentRow[]
   /** Remaining prompt-cache warmth in ms (0 = cold, undefined = none yet or turn active). */
   cacheMs?: number
+  /** Tokens the next request caches again once the cache is cold. */
+  recacheTokens?: number
+  /** Why the latest cache miss happened. */
+  missCause?: string
   /** 'other': ANTHROPIC_BASE_URL is not a headroom proxy, so the band leaves the proxy out. */
   stats: Headroom | null | 'other'
-  /** A spinner frame while the main turn runs. */
-  spin?: string
-  /** Milliseconds into the main turn while it runs; they drive the gauge's comet. */
-  turnMs?: number
-  /** Context is high or a compaction waits: true on the dim half of the breath. */
-  faint?: boolean
+  /** The main turn runs: the glyph spins and the comet sweeps. */
+  isRunning?: boolean
+  /** Context is high or a compaction waits: the percent breathes. */
+  isUrgent?: boolean
 }
 
-export type Seg = { text: string; color?: string; dim?: true }
+type Motion = 'spin' | 'comet' | 'breath'
+export type Seg = { text: string; color?: string; bg?: string; dim?: true; move?: Motion }
 
 /** What a tier shows, richest first; `fit` takes the first that fits the width. */
 export const TIERS = [
@@ -360,8 +426,8 @@ export const TIERS = [
 
 type Tier = (typeof TIERS)[number]
 
-const proxySegs = (stats: Headroom | null, t: Tier, spin?: string): Seg[] => {
-  if (stats === null) return [{ text: spin ?? '…', dim: true }]
+const proxySegs = (stats: Headroom | null, t: Tier, isRunning?: boolean): Seg[] => {
+  if (stats === null) return [moving({ text: '…', dim: true }, 'spin', isRunning)]
   if (!stats.isReadable) return [{ text: '● stats?', color: 'yellow' }]
   if (stats.requests === 0 && !stats.isUp) return [{ text: '○ proxy down', color: 'red' }]
   const color = stats.isUp ? undefined : 'yellow'
@@ -383,31 +449,31 @@ const proxySegs = (stats: Headroom | null, t: Tier, spin?: string): Seg[] => {
 }
 
 /** The band's two halves: the model and context, then the proxy (empty for another proxy). */
-const halves = ({ model, level, version, context, compactAt, cost, agents, stats, spin, turnMs }: Band, t: Tier): [Seg[], Seg[]] => {
-  const pct = context.percent
+const halves = (b: Band, t: Tier): [Seg[], Seg[]] => {
+  const { model, level, version, context, cost, agents, stats, isRunning } = b
   const tail = [
     t.tokens && `${tokens(context.tokens ?? 0)}/${tokens(context.window)}`,
     cost && `~${usd(cost)}`,
-    t.saved && agents ? `⚡${agents}` : '',
+    t.saved && agents?.length ? `⚡${agents.length}` : '',
   ]
     .filter(Boolean)
     .join(' · ')
-  const color = contextHeat({ context, compactAt })
+  const color = contextHeat(b)
   const style: Omit<Seg, 'text'> = color === undefined ? { dim: true } : { color }
-  const bars = t.cells ? [...gauge(pct ?? 0, t.cells, style, turnMs), { text: '  ', ...style }] : []
+  const bars = t.cells ? [gauge(b, t.cells), { text: '  ', ...style }] : []
 
   return [
     [
       { text: `󰧑 ${level === undefined ? model : `${model} ${level}`} │ ◧ `, dim: true },
       ...bars,
-      { text: pct === undefined ? '–' : `${pct}%`, ...style },
+      percent(b, style),
       { text: tail && ` ${tail}`, dim: true },
     ],
     stats === 'other'
       ? []
       : [
-          { text: `${spin ?? '◈'} ${t.version && version !== undefined ? `headroom@${version} ` : ''}`, dim: true as const },
-          ...proxySegs(stats, t, spin),
+          moving({ text: `◈ ${t.version && version !== undefined ? `headroom@${version} ` : ''}`, dim: true }, 'spin', isRunning),
+          ...proxySegs(stats, t, isRunning),
         ],
   ]
 }
@@ -453,8 +519,10 @@ export const rows = ({
   now = 0,
   agents,
   cacheMs,
+  recacheTokens,
+  missCause: miss,
   stats,
-  spin,
+  isRunning,
 }: Band): Seg[][] => {
   const tail = [
     `${tokens(context.tokens ?? 0)}/${tokens(context.window)}`,
@@ -472,18 +540,27 @@ export const rows = ({
     cacheMs === undefined
       ? []
       : [[{
-          text: cacheMs > 0 ? `  ⛁ warm ${duration(cacheMs)}` : '  ⛁ cold',
+          text:
+            cacheMs > 0
+              ? `  ⛁ warm ${duration(cacheMs)}`
+              : `  ⛁ cold${recacheTokens ? ` · ${tokens(recacheTokens)} recache` : ''}`,
           // the next turn re-writes the cache at a higher rate: flag it, not dim it
           ...(cacheMs < CACHE_WARN_MS ? { color: 'yellow' } : { dim: true as const }),
         }]]
-  const running =
-    agents && agents > 0 ? [[{ text: `  ⚡ ${agents} agent${agents === 1 ? '' : 's'}`, color: 'cyan' }]] : []
+  const misses = cacheMs === undefined || !miss ? [] : [[{ text: `  ⛁ miss: ${miss}`, dim: true as const }]]
+  const running = agents?.length
+    ? [
+        [{ text: `  ⚡ ${agents.length} agent${agents.length === 1 ? '' : 's'}`, color: 'cyan' }],
+        ...agents.slice(0, AGENT_ROWS).map(a => [agentSeg(a)]),
+      ]
+    : []
   const limits = (rateLimits ?? []).map(r => rateLimitSegs(r, now))
   const lines: Seg[][] = [
     [{ text: `◧ ${tail}`, dim: true }],
     ...cats,
     ...(elapsed === undefined ? [] : [[{ text: `  ⏱ ${duration(elapsed)}`, dim: true as const }]]),
     ...cache,
+    ...misses,
     ...trend,
     ...running,
     ...limits,
@@ -491,7 +568,7 @@ export const rows = ({
   ]
   if (stats === 'other') return lines
   lines.push([{ text: `◈ headroom${version === undefined ? '' : `@${version}`}`, dim: true }])
-  if (stats === null) return [...lines, [{ text: `  ${spin ?? '…'}`, dim: true }]]
+  if (stats === null) return [...lines, [moving({ text: '  …', dim: true }, 'spin', isRunning)]]
   if (!stats.isReadable) return [...lines, [{ text: '  ● stats?', color: 'yellow' }]]
   if (stats.requests === 0 && !stats.isUp) return [...lines, [{ text: '  ○ proxy down', color: 'red' }]]
   const since = sinceStart(stats)
@@ -517,12 +594,21 @@ export const digest = (messages: readonly SessionMessage[]) =>
     .join('\n')
     .slice(-DIGEST_CHARS)
 
-/** The model's reply as 2-4 labels, or undefined when it is not that. */
+export const TOPICS_SCHEMA = {
+  type: 'object',
+  properties: { topics: { type: 'array', items: { type: 'string' } } },
+  required: ['topics'],
+  additionalProperties: false,
+}
+
+/** The model's reply, `{ topics }` or a bare list, as 2-4 labels; undefined when it is not that. */
 export const parseTopics = (text: string) => {
   const json: unknown = JSON.parse(text.replace(/^```(?:json)?|```$/gm, '').trim())
-  if (!Array.isArray(json) || json.length < 2 || json.length > MAX_TOPICS) return undefined
-  const labels = json.filter((t): t is string => typeof t === 'string' && t.trim() !== '')
-  return labels.length === json.length ? labels.map(t => t.replaceAll(',', ' ').trim()) : undefined
+  const list = Array.isArray(json) ? json : at(json, 'topics')
+  if (!Array.isArray(list) || !list.every((t): t is string => typeof t === 'string')) return undefined
+  // the ask dialog joins its answer with commas, so a label holds none
+  const labels = list.map(t => t.replaceAll(',', ' ').trim()).filter(Boolean)
+  return labels.length >= 2 && labels.length <= MAX_TOPICS ? labels : undefined
 }
 
 /** `answer` is the picked labels joined by commas, plus any text typed under "Other". */
