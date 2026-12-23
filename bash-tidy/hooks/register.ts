@@ -8,9 +8,13 @@ export const register: Register = on => {
     return next(command === e.command ? e : { ...e, command })
   }).catch((_$, e, next) => next(e))
 
-  on('tool.check', { tool: 'Bash' }, (_$, e, next) => {
+  on('tool.check', { tool: 'Bash' }, async ($, e, next) => {
+    // Judge after `next`, so a deny from a rule or another mod stands.
+    const under = await next(e)
     const command = (e.input as { command?: unknown } | null)?.command
-    const reason = typeof command === 'string' ? redirectFor(command) : undefined
-    return reason ? { decision: 'ask', reason } : next(e)
+    const hit = typeof command === 'string' ? redirectFor(command) : undefined
+    if (!hit || under.decision === 'deny') return under
+    // Some builds have no Grep tool: do not send the model to a tool it cannot call.
+    return (await $.tool.list()).some(t => t.name === hit.tool) ? { decision: 'ask', reason: hit.reason } : under
   }).catch((_$, e, next) => next(e))
 }
