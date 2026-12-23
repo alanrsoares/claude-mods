@@ -13,6 +13,8 @@ export const register: Register = on => {
     await $.command.register({
       name: 'ste',
       description: 'STE100 mode: /ste on, /ste off, or /ste to show.',
+      argumentHint: '[on|off]',
+      immediate: true,
     })
     return next(e)
   })

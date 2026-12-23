@@ -36,6 +36,27 @@ test('lint quotes paths and one-word code as written', () => {
   expect(lint(s).long).toEqual([s])
 })
 
+const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ')
+
+test('lint counts through a colon and a soft break', () => {
+  expect(lint(`${words(15)}: ${words(15)}.`).long).toHaveLength(1)
+  expect(lint(`${words(15)}\n${words(15)}.`).long).toHaveLength(1)
+  expect(lint(`**Note:** ${words(25)}.`).long).toEqual([])
+  expect(lint(`# ${words(15)}\n${words(15)}.`).long).toEqual([])
+  expect(lint(`- ${words(15)}\n- ${words(15)}`).long).toEqual([])
+})
+
+test('lint exempts tilde, long and unclosed fences', () => {
+  expect(lint(`~~~\n${words(30)}\n~~~`).long).toEqual([])
+  expect(lint(`\`\`\`\`\n\`\`\`\n${words(30)}\n\`\`\`\n${words(30)}\n\`\`\`\``).long).toEqual([])
+  expect(lint(`\`\`\`\n${words(30)}`).long).toEqual([])
+  expect(lint(`~~~\nx\n~~~\n${words(30)}.`).long).toHaveLength(1)
+})
+
+test('lint keeps a list apart from the paragraph before it', () => {
+  expect(lint('A. B. C. D.\n\n- E. F. G. H.').dense).toBe(0)
+})
+
 test('lint stays fast on a long token', () => {
   const t = performance.now()
   lint('a'.repeat(50_000))
