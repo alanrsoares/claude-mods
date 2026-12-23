@@ -22,7 +22,6 @@ const engine = (on: On, over: Record<string, Hook> = {}) => {
     },
     'turn.complete': (_: unknown, e: { answer: string }) => ({ text: e.answer }),
     'env.get': () => ({ value: undefined }),
-    'clock.sleep': () => new Promise(() => {}),
     'http.fetch': () => ok(answer(2.3)),
     'store.get': (_: unknown, e: { key: string }) => ({ value: store.get(e.key) }),
     'store.set': (_: unknown, e: { key: string; value: unknown }) => (store.set(e.key, e.value), { value: undefined }),
@@ -54,16 +53,17 @@ test('a down server lets the prompt through bare', async ($, on) => {
 })
 
 test('a slow server times out and lets the prompt through bare', async ($, on) => {
+  const limits: (number | undefined)[] = []
   engine(on, {
     'env.get': (_: unknown, e: { name: string }) => ({ value: e.name === 'LAYA_TIMEOUT_MS' ? '50' : undefined }),
-    'clock.sleep': (_: unknown, e: { ms: number }) => {
-      expect(e.ms).toBe(50)
-      return { value: undefined }
+    'http.fetch': (_: unknown, e: { init?: { timeoutMs?: number } }) => {
+      limits.push(e.init?.timeoutMs)
+      throw new Error('timed out')
     },
-    'http.fetch': () => new Promise(() => {}),
   })
   const r = await $.prompt.submit({ text: 'hi', ...SUBMIT })
   expect(r.context ?? []).toEqual([])
+  expect(limits).toEqual([50])
 })
 
 // Run a main turn: its start, `steps` model requests on `model`, then its end.
