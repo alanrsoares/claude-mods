@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/alanrsoares/claude-mods/compare/headroom-hud-v0.9.0...headroom-hud-v0.10.0) (2026-12-23)
+
+
+### Features
+
+* **headroom-hud:** cut redraw cost, list agents ([#50](https://github.com/alanrsoares/claude-mods/issues/50)) ([17b7091](https://github.com/alanrsoares/claude-mods/commit/17b70911c0d89ecc34c3f4379996b13779ad8885))
+
 ## [0.9.0](https://github.com/alanrsoares/claude-mods/compare/headroom-hud-v0.8.2...headroom-hud-v0.9.0) (2026-12-15)
 
 

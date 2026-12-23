@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/alanrsoares/claude-mods/compare/laya-router-v0.4.0...laya-router-v0.5.0) (2026-12-23)
+
+
+### Features
+
+* **laya-router:** run /laya during a turn ([#48](https://github.com/alanrsoares/claude-mods/issues/48)) ([0cadfbb](https://github.com/alanrsoares/claude-mods/commit/0cadfbb1b85a9c5b17aeeeae2c20dcd52918c247))
+
 ## [0.4.0](https://github.com/alanrsoares/claude-mods/compare/laya-router-v0.3.0...laya-router-v0.4.0) (2026-11-22)
 
 

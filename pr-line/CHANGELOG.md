@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/alanrsoares/claude-mods/compare/pr-line-v0.3.0...pr-line-v0.3.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **pr-line:** rerun stale refresh, pin branch ([#49](https://github.com/alanrsoares/claude-mods/issues/49)) ([ecdb748](https://github.com/alanrsoares/claude-mods/commit/ecdb7488667f19119301fa02cddfe54ee33a004c))
+
 ## [0.3.0](https://github.com/alanrsoares/claude-mods/compare/pr-line-v0.2.0...pr-line-v0.3.0) (2026-12-15)
 
 

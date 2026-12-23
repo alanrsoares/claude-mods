@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/alanrsoares/claude-mods/compare/bash-tidy-v0.2.0...bash-tidy-v0.2.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **bash-tidy:** close rule gaps, keep denies ([#45](https://github.com/alanrsoares/claude-mods/issues/45)) ([ef70fb4](https://github.com/alanrsoares/claude-mods/commit/ef70fb44ae1e61fefb58b2d77b25d8f8bdd13183))
+
 ## [0.2.0](https://github.com/alanrsoares/claude-mods/compare/bash-tidy-v0.1.0...bash-tidy-v0.2.0) (2026-11-04)
 
 

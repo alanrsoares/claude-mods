@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/alanrsoares/claude-mods/compare/verify-gate-v0.2.1...verify-gate-v0.2.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **verify-gate:** reject hidden exit codes ([#46](https://github.com/alanrsoares/claude-mods/issues/46)) ([85c6c2a](https://github.com/alanrsoares/claude-mods/commit/85c6c2aa8d0f25c759dc701c3dd7409adbd75b69))
+
 ## [0.2.1](https://github.com/alanrsoares/claude-mods/compare/verify-gate-v0.2.0...verify-gate-v0.2.1) (2026-12-15)
 
 

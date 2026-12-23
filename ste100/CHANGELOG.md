@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/alanrsoares/claude-mods/compare/ste100-v0.3.0...ste100-v0.3.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ste100:** count sentences as Markdown does ([#47](https://github.com/alanrsoares/claude-mods/issues/47)) ([4888ca6](https://github.com/alanrsoares/claude-mods/commit/4888ca6f9e6613b75ffa3addfa11be30057e3cc8))
+
 ## [0.3.0](https://github.com/alanrsoares/claude-mods/compare/ste100-v0.2.0...ste100-v0.3.0) (2026-12-13)
 
 
