@@ -10,10 +10,16 @@ let row: string | undefined
 let branch: string | undefined
 let timer: Timer | undefined
 let busy = false
+/** A refresh was asked for while one ran, so its answer may be from before a push. */
+let isStale = false
 
 const refresh = async ($: EngineInterface) => {
-  if (busy) return
+  if (busy) {
+    isStale = true
+    return
+  }
   busy = true
+  isStale = false
   try {
     const r = await $.process.run(ARGV, { timeoutMs: 15_000 }).catch(() => undefined)
     const pr = r?.exitCode === 0 ? parsePr(r.stdout) : null
@@ -25,6 +31,7 @@ const refresh = async ($: EngineInterface) => {
     }
   } finally {
     busy = false
+    if (isStale) void refresh($)
   }
 }
 
@@ -35,14 +42,15 @@ export const register: Register = on => {
     timer = $.clock.every(POLL_MS, () => void refresh($))
     void refresh($)
     // the status line takes no Button, so copying is a command
-    await $.command.register({ name: 'copy-branch', description: "Copy the open PR's branch name" })
+    await $.command.register({ name: 'copy-branch', description: "Copy the open PR's branch name", immediate: true })
     return next(e)
   })
 
   on('command.run', { command: 'copy-branch' }, async $ => {
-    if (!branch) return { text: 'No open PR on this branch.', isTextDisplayOnly: true }
-    const r = await $.ui.copy({ text: branch })
-    return { text: r.isCopied ? `Copied ${branch}` : `Could not copy ${branch}: ${r.reason}`, isTextDisplayOnly: true }
+    const name = branch // a refresh during the copy may change it
+    if (!name) return { text: 'No open PR on this branch.', isTextDisplayOnly: true }
+    const r = await $.ui.copy({ text: name })
+    return { text: r.isCopied ? `Copied ${name}` : `Could not copy ${name}: ${r.reason}`, isTextDisplayOnly: true }
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
