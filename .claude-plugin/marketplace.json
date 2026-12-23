@@ -11,7 +11,7 @@
       "name": "account-guard",
       "source": "./account-guard",
       "description": "Starts claude with the account a folder glob picks, and warns in the status line when a session runs under another.",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": {
         "name": "Alan R. Soares"
       },
@@ -22,7 +22,7 @@
       "name": "agent-gate",
       "source": "./agent-gate",
       "description": "Puts every Agent (subagent) call to the permission decider instead of running it unasked.",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "author": {
         "name": "Alan R. Soares"
       },
@@ -33,7 +33,7 @@
       "name": "bash-tidy",
       "source": "./bash-tidy",
       "description": "Drops redundant cd from Bash commands and asks before cat/grep/sed -i that Read, Grep or Edit would do.",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "author": {
         "name": "Alan R. Soares"
       },
@@ -44,7 +44,7 @@
       "name": "headroom-hud",
       "source": "./headroom-hud",
       "description": "HUD band and side pane: model/effort, context gauge, session cost, headroom proxy savings, and guided /compact.",
-      "version": "0.9.0",
+      "version": "0.10.0",
       "author": {
         "name": "Alan R. Soares"
       },
@@ -55,7 +55,7 @@
       "name": "laya-router",
       "source": "./laya-router",
       "description": "Rates each prompt with a local laya-serve, names a model tier, fills it in on Agent calls and can route the main loop.",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "author": {
         "name": "Alan R. Soares"
       },
@@ -66,7 +66,7 @@
       "name": "pr-line",
       "source": "./pr-line",
       "description": "Status line row for the branch's open PR: unresolved threads, review decision, CI checks, merge state and branch.",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "author": {
         "name": "Alan R. Soares"
       },
@@ -77,7 +77,7 @@
       "name": "ste100",
       "source": "./ste100",
       "description": "Lints answers for ASD-STE100 sentence length and has the model rewrite an answer once when a sentence goes over 25 words.",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "author": {
         "name": "Alan R. Soares"
       },
@@ -88,7 +88,7 @@
       "name": "verify-gate",
       "source": "./verify-gate",
       "description": "Asks before git commit or gh pr create while edited code has not passed a check command since its last edit.",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "author": {
         "name": "Alan R. Soares"
       },
