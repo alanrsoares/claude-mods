@@ -32,7 +32,7 @@ export const register: Register = (on, options) => {
   const isLoweringEffort = options.lowerEffort === true
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'laya', description: 'Show how laya rated your prompts and which models ran' })
+    await $.command.register({ name: 'laya', description: 'Show how laya rated your prompts and which models ran', immediate: true })
     return next(e)
   })
 
@@ -48,20 +48,14 @@ export const register: Register = (on, options) => {
     const url = (await $.env.get('LAYA_URL')) ?? DEFAULT_URL
     const ms = timeoutMs(await $.env.get('LAYA_TIMEOUT_MS'))
     const started = Date.now()
-    // $.http.fetch takes no timeout and $ calls do not count against the hook budget.
-    const res = await Promise.race([
-      $.http
-        .fetch(`${url}/v1/systemone`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ state: { request: e.text }, questions: QUESTIONS }),
-        })
-        .catch(() => null),
-      $.clock.sleep(ms, { signal: next.signal }).then(
-        () => null,
-        () => null,
-      ),
-    ])
+    const res = await $.http
+      .fetch(`${url}/v1/systemone`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ state: { request: e.text }, questions: QUESTIONS }),
+        timeoutMs: ms,
+      })
+      .catch(() => null)
     const rated = res?.ok ? parse(res.text) : null
     if (!rated) {
       // An unrated prompt must not inherit the previous prompt's tier.
