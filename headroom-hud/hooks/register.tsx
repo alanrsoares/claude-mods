@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, SessionContextUsage, Timer } from 'claude-code'
+import type { EngineInterface, Register, RenderElement, RenderInput, SessionContextUsage } from 'claude-code'
 
 import type { CategoryStat, ContextLimits, Headroom, Totals } from '../types'
 import {
@@ -10,7 +10,12 @@ import {
   DEFAULT_CONFIG,
   DOWN,
   gauge,
+  agentRows,
+  missCause,
   MAX_TOPICS,
+  TOPICS_SCHEMA,
+  title,
+  width,
   UNREADABLE,
   cacheRemaining,
   compactInstructions,
@@ -24,7 +29,6 @@ import {
   positiveNumber,
   record,
   contextHeat,
-  exhale,
   parse,
   parseConfig,
   parseTopics,
@@ -35,10 +39,13 @@ import {
   topCategories,
   turnsLeft,
 } from './lib'
+import { line } from './line'
 
 const DEFAULT_PROXY = 'http://127.0.0.1:8787'
 const RELEASES = 'https://pypi.org/pypi/headroom-ai/json'
 const POLL_MS = 15_000
+const PROXY_TIMEOUT_MS = 5_000 // under one poll, so a hung proxy reads as down before the next
+const TOPICS_TIMEOUT_MS = 20_000 // `/compact` waits on this, then compacts without topics
 const BASE_TTL_MS = 7 * 24 * 3600_000 // a saved baseline outlives its session by this much
 
 const headroom = atom({ plugin: 'headroom-hud', key: 'headroom' } as const, null)
@@ -53,16 +60,8 @@ const effort = atom({ plugin: 'headroom-hud', key: 'effort' } as const, null)
 
 const TOOL_ID = 'mcp__headroom-hud__compact'
 const PANE = 'hud'
-const TITLE = ' ◈ '
-// Claude Code's own spinner glyphs, out and back
-const SPIN = [...'·✢✳✶✻✶✳✢']
-const GLYPH_MS = 120
-// redraws while a turn runs; the comet and glyph read the clock, so this sets only smoothness
-const FRAME_MS = 50
 /** When the main turn started; undefined while none runs. */
 let turnAt: number | undefined
-let spinner: Timer | undefined
-let breath: Timer | undefined
 const COMPACT = '[compact]'
 const PAD = 1 // cells between the dock's borders and the text, each side
 
@@ -117,6 +116,7 @@ const warnContext = async ($: EngineInterface, rawContext?: SessionContextUsage)
     $.ui.toast(`◧ context ${pct}% — at the next task boundary, prefer /clear and a short handoff; /compact only to continue this task`)
   } else if (pct < rearm && hasWarned) {
     await update($, warned, () => false)
+    await update($, nudge, () => false)
   }
 }
 
@@ -131,7 +131,7 @@ const pruneBases = async ($: EngineInterface, now: number) => {
 /** Toasts once per release when PyPI has a newer headroom than the proxy runs. */
 const checkUpdate = async ($: EngineInterface) => {
   if (version === undefined || (await read($, other))) return
-  const latest = latestRelease((await $.http.fetch(RELEASES)).text)
+  const latest = latestRelease((await $.http.fetch(RELEASES, { timeoutMs: PROXY_TIMEOUT_MS })).text)
   // the store is shared: one toast per release across sessions
   if (!latest || !isNewer(latest, version) || (await $.store.get('notified')) === latest) return
   await $.store.set('notified', latest)
@@ -144,23 +144,21 @@ const band = async ($: EngineInterface): Promise<Band> => {
   const isOther = !config.showProxy || (await read($, other))
   const now = await $.clock.now()
   const s = await read($, spend)
-  const running = config.showAgents
-    ? (await $.agent.list().catch(() => [])).filter(a => a.status === 'running' || a.status === 'pending').length
-    : 0
-  // the % and [compact] breathe while context is high or a compaction waits
-  const urgent = (context.percent ?? 0) >= nudgeAt || (await read($, queued)) !== null
-  if (urgent && !breath) breath = $.clock.every(150, () => $.ui.invalidate('ui.render'))
-  if (!urgent && breath) (breath.cancel(), (breath = undefined))
+  const agents = config.showAgents ? agentRows(await $.agent.list().catch(() => [])) : []
   return {
-    faint: urgent && exhale(now),
+    isRunning: turnAt !== undefined,
+    // the percent breathes while context is high or a compaction waits
+    isUrgent: (context.percent ?? 0) >= nudgeAt || (await read($, queued)) !== null,
     elapsed: config.showElapsed ? now - startedAt : undefined,
     turns: config.showCost ? s.turns : [],
     turnsLeft: config.showTurnsLeft ? turnsLeft(context.tokens, threshold ?? context.window, s.growth) : undefined,
     categories: config.showCategories ? categories : undefined,
     rateLimits: config.showRateLimits ? rateLimits : [],
     now,
-    agents: running,
+    agents: config.showCost ? agents : agents.map(({ task, tokens }) => ({ task, tokens })),
     cacheMs: config.showCache && turnAt === undefined ? cacheRemaining(promptCache, now) : undefined,
+    recacheTokens: promptCache?.recacheTokens,
+    missCause: missCause(promptCache),
     model: modelName(await $.session.model()),
     level: (await read($, effort)) ?? undefined,
     version,
@@ -168,8 +166,6 @@ const band = async ($: EngineInterface): Promise<Band> => {
     compactAt: threshold !== undefined && context.window > 0 ? Math.round((threshold / context.window) * 100) : undefined,
     cost: config.showCost ? cost?.usd : undefined,
     stats: isOther ? 'other' : await read($, headroom),
-    spin: turnAt === undefined ? undefined : SPIN[Math.floor((now - turnAt) / GLYPH_MS) % SPIN.length],
-    turnMs: turnAt === undefined ? undefined : now - turnAt,
   }
 }
 
@@ -193,7 +189,10 @@ const runQueued = async ($: EngineInterface) => {
 const pickKeep = async ($: EngineInterface) => {
   const reply = await $.model.complete({
     model: 'haiku',
-    prompt: `List the ${MAX_TOPICS} or fewer main topics of this session as a JSON array of short labels. Reply with the JSON only.\n\n${digest(await $.session.messages())}`,
+    timeoutMs: TOPICS_TIMEOUT_MS,
+    // a provider may ignore the schema, so the prompt states the shape too
+    schema: TOPICS_SCHEMA,
+    prompt: `List the 2 to ${MAX_TOPICS} main topics of this session as short labels. Reply with JSON only: {"topics": ["..."]}.\n\n${digest(await $.session.messages())}`,
   })
   const topics = reply.isAnswered ? parseTopics(reply.text) : undefined
   if (!topics) return ''
@@ -213,38 +212,54 @@ const pressCompact = ($: EngineInterface) => () =>
 /** The button stays dim while context is green: it asks for a press only once compaction nears. */
 const buttonStyle = (b: Band) => {
   const color = contextHeat(b)
-  return color === undefined || color === 'green' ? { dimColor: true } : { color, dimColor: b.faint }
+  return color === undefined || color === 'green' ? { dimColor: true } : { color }
 }
 
 /** Cells the compact button takes after a row: the gap, then the label. */
 const BUTTON_CELLS = 1 + COMPACT.length
 
+type DrawLine = (key: string, segs: readonly Seg[], room: number) => RenderElement
+
+/** Draws a line; one that moves draws its own frames in a `Client`, where the surface has one, else it stays still. */
+const liner = ($: EngineInterface, e: RenderInput): DrawLine => {
+  const Client = e.surface === 'terminal' || e.surface === 'desktop' ? $.ui.resolve(e).Client : undefined
+  return (key, segs, room) =>
+    Client && segs.some(g => g.move) ? (
+      // a new turn takes a new key, so its motion starts from the first frame
+      <Client
+        key={`${key}-${turnAt ?? 'idle'}`}
+        module="./motion.tsx"
+        // a `Client` refuses a prop that holds undefined, as a segment without a color does
+        props={JSON.parse(JSON.stringify(segs))}
+        height={1}
+        // cells are the terminal's; elsewhere the region fits what it draws
+        width={e.surface === 'terminal' ? Math.max(1, Math.min(width(segs), room)) : undefined}
+      />
+    ) : (
+      line($.ui.resolve(e), segs, key)
+    )
+}
+
 /** The band as the strip: one row, or two before it drops facts; the first row ends in the compact button. */
-const strip = (
-  { Box, Button, Text }: Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Button' | 'Text'>,
-  lines: Seg[][],
-  b: Band,
-  onCompact: () => void,
-) => (
-  <Box flexDirection="column">
-    {lines.map((segs, i) => (
-      <Box key={`${i}`} flexDirection="row" gap={1}>
-        <Text wrap="truncate-end">
-          {segs.map((g, j) => (
-            <Text key={`${j}`} color={g.color} dimColor={g.dim}>
-              {g.text}
-            </Text>
-          ))}
-        </Text>
-        {i === 0 && <Button key="compact" plain label={COMPACT} onPress={onCompact}>
-          <Text {...buttonStyle(b)}>
-            {COMPACT}
-          </Text>
-        </Button>}
-      </Box>
-    ))}
-  </Box>
-)
+const strip = ($: EngineInterface, e: RenderInput, b: Band, bodyColumns: number) => {
+  const { Box, Button, Text } = $.ui.resolve(e)
+  const draw = liner($, e)
+  const room = bodyColumns - BUTTON_CELLS
+  return (
+    <Box flexDirection="column">
+      {stack(b, room).map((segs, i) => (
+        <Box key={`${i}`} flexDirection="row" gap={1}>
+          {draw(`line${i}`, segs, room)}
+          {i === 0 && (
+            <Button key="compact" plain label={COMPACT} onPress={pressCompact($)}>
+              <Text {...buttonStyle(b)}>{COMPACT}</Text>
+            </Button>
+          )}
+        </Box>
+      ))}
+    </Box>
+  )
+}
 
 export const register: Register = (on, options) => {
   config = parseConfig(options)
@@ -305,7 +320,7 @@ export const register: Register = (on, options) => {
       .read(`${$.plugin.root}/.claude-plugin/plugin.json`)
       .then(text => health(text).version)
       .catch(() => undefined)
-    await $.command.register({ name: 'hud', description: 'Show or hide the headroom side pane.' }).catch(() => {})
+    await $.command.register({ name: 'hud', description: 'Show or hide the headroom side pane.', immediate: true }).catch(() => {})
     // the band works without the tool: a failed register leaves only the toast
     await $.tool
       .register({
@@ -324,7 +339,7 @@ export const register: Register = (on, options) => {
     // false when the proxy answered but is not headroom; undefined when it did not answer.
     const checkHealth = () =>
       $.http
-        .fetch(`${proxy}/health`)
+        .fetch(`${proxy}/health`, { timeoutMs: PROXY_TIMEOUT_MS })
         .then(r => {
           const h = health(r.text)
           version = h.version ?? version
@@ -332,22 +347,19 @@ export const register: Register = (on, options) => {
         })
         .catch(() => undefined)
 
-    const poll = async () => {
-      if (!config.showProxy) return
+    const pollProxy = async () => {
       const prev = await read($, headroom)
       // version changes only when the proxy restarts: ask again only after it was down
       if (version === undefined || !prev?.isUp) {
         if ((await checkHealth()) === false) {
-          timer.cancel()
           await update($, other, () => true)
-          $.ui.invalidate('ui.render')
           return
         }
       }
       if (isStale || !prev?.isUp) {
         isStale = false
         const fresh = await $.http
-          .fetch(`${proxy}/stats`)
+          .fetch(`${proxy}/stats`, { timeoutMs: PROXY_TIMEOUT_MS })
           .then(r => (r.ok ? (parse(r.text) ?? UNREADABLE) : null))
           .catch((): Headroom | null => null)
         const saved = (await $.store.get(baseKey)) as Totals | undefined
@@ -361,6 +373,10 @@ export const register: Register = (on, options) => {
         const value = await read($, headroom)
         if (value?.base && value.base.requests !== saved?.requests) await $.store.set(baseKey, value.base)
       }
+    }
+    const poll = async () => {
+      if (config.showProxy && !(await read($, other))) await pollProxy()
+      // with no proxy too: the session age and the cache countdown move on
       await warnContext($)
       $.ui.invalidate('ui.render')
     }
@@ -377,7 +393,7 @@ export const register: Register = (on, options) => {
         busy = false
       }
     }
-    const timer = $.clock.every(POLL_MS, () => void tick())
+    $.clock.every(POLL_MS, () => void tick())
     void tick().then(() => checkUpdate($)).catch(() => {})
 
     return next(e)
@@ -389,23 +405,19 @@ export const register: Register = (on, options) => {
       await update($, effort, () => e.effort ?? null, { lasts: 'transcript' })
       $.ui.invalidate('ui.render')
     }
+    // an agent's row counts its tokens
+    if (e.agentId !== undefined) $.ui.invalidate('ui.render')
     return yield* next(e)
   })
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined && spinner === undefined) {
-      turnAt = await $.clock.now()
-      spinner = $.clock.every(FRAME_MS, () => {
-        $.ui.invalidate('ui.render')
-      })
-    }
+    if (e.agentId === undefined) turnAt ??= await $.clock.now()
+    $.ui.invalidate('ui.render')
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      spinner?.cancel()
-      spinner = undefined
       turnAt = undefined
       const { cost, context } = await $.session.usage()
       await refreshLimits($, context.window).catch(() => {})
@@ -441,22 +453,19 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     // inline above the prompt the pane has the width, not the height: draw the strip
-    const compact = pressCompact($)
     const b = await band($)
-    if (e.props.placement === 'inline')
-      return strip($.ui.resolve(e), stack(b, e.props.bodyColumns - BUTTON_CELLS), b, compact)
+    if (e.props.placement === 'inline') return strip($, e, b, e.props.bodyColumns)
     const lines = rows(b)
-    const pct = b.context.percent
-    const pctText = pct === undefined ? '–' : `${pct}%`
-    // the title row: badge, percent and compact button, gap 1 between each
-    const need = Math.max(paneColumns(lines), [...TITLE].length + 1 + pctText.length + BUTTON_CELLS) + 2 * PAD
+    const head = title(b)
+    const need = Math.max(paneColumns(lines), width(head) + BUTTON_CELLS) + 2 * PAD
     // an open of an open id resizes the dock; a width the person dragged to still wins
     if (e.props.placement === 'dock' && need !== asked) {
       asked = need
       void $.ui.open({ id: PANE, title: 'Headroom', columns: need }).catch(() => {})
     }
     const { Box, Button, Text } = $.ui.resolve(e)
-    const color = contextHeat(b)
+    const draw = liner($, e)
+    const room = Math.max(0, e.props.bodyColumns - 2 * PAD)
     const isDock = e.props.placement !== 'widget'
     // the title, the gauge and the lines take a row each; the version takes a free row, or none
     const hasRoom = 2 + lines.length < e.props.scroll.bodyRows
@@ -467,37 +476,14 @@ export const register: Register = (on, options) => {
         {/* the engine draws no tab title for a lone pane */}
         {/* one row at any width, as `hasRoom` counts it: a narrow dock clips the row instead of wrapping it */}
         <Box key="title" flexDirection="row" gap={1} height={1} overflow="hidden">
-          <Text backgroundColor="cyan" color="black" weight="bold">
-            {TITLE.replace('◈', b.spin ?? '◈')}
-          </Text>
-          <Text color={color} dimColor={pct === undefined || b.faint}>
-            {pctText}
-          </Text>
-          <Button key="compact" plain label={COMPACT} onPress={compact}>
-          <Text {...buttonStyle(b)}>
-            {COMPACT}
-          </Text>
-        </Button>
+          {draw('head', head, room)}
+          <Button key="compact" plain label={COMPACT} onPress={pressCompact($)}>
+            <Text {...buttonStyle(b)}>{COMPACT}</Text>
+          </Button>
         </Box>
         {/* the context gauge, one cell short of the pane's right padding */}
-        <Text key="gauge">
-          {gauge(pct ?? 0, Math.max(0, e.props.bodyColumns - 2 * PAD - 1), pct === undefined ? { dim: true } : { color }, b.turnMs).map(
-            (g, j) => (
-              <Text key={`${j}`} color={g.color} dimColor={g.dim}>
-                {g.text}
-              </Text>
-            ),
-          )}
-        </Text>
-        {lines.map((segs, i) => (
-          <Text key={`${i}`} wrap="truncate-end">
-            {segs.map((g, j) => (
-              <Text key={`${j}`} color={g.color} dimColor={g.dim}>
-                {g.text}
-              </Text>
-            ))}
-          </Text>
-        ))}
+        {draw('gauge', [gauge(b, Math.max(0, room - 1))], room)}
+        {lines.map((segs, i) => draw(`line${i}`, segs, room))}
         {isDock && hasRoom && modVersion !== undefined && (
           <Box key="version" flexGrow={1} justifyContent="flex-end" alignItems="flex-end">
             <Text dimColor>v{modVersion}</Text>
@@ -520,8 +506,6 @@ export const register: Register = (on, options) => {
     }
     if (pane?.isPlaced && pane.isShown) return next(e)
 
-    const compact = pressCompact($)
-    const b = await band($)
-    return strip($.ui.resolve(e), stack(b, e.props.bodyColumns - BUTTON_CELLS), b, compact)
+    return strip($, e, await band($), e.props.bodyColumns)
   })
 }

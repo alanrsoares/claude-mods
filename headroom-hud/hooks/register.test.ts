@@ -1,6 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import type { Headroom } from '../types'
+
 // the test runtime has timers; the mod's typings leave them out
 declare const setTimeout: (fn: () => void, ms: number) => unknown
 
@@ -15,6 +17,7 @@ const STATS = JSON.stringify({
 
 const start = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], health: string, proxy = 'http://proxy') => {
   const urls: string[] = []
+  const limits: (number | undefined)[] = []
   const keys: string[] = []
   const state: Record<string, unknown> = {}
   const toasts: string[] = []
@@ -40,11 +43,12 @@ const start = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], he
   })
   on('http.fetch', (_, e) => {
     urls.push(e.url)
+    limits.push(e.init?.timeoutMs)
     return res(e.url.endsWith('/health') ? health : e.url.includes('pypi') ? '{"info":{"version":"0.43.1"}}' : STATS)
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await new Promise<void>(r => setTimeout(r, 50))
-  return { urls, keys, state, toasts }
+  return { urls, limits, keys, state, toasts }
 }
 
 test('a proxy that is not headroom stops the polling', async ($, on) => {
@@ -182,4 +186,111 @@ test('config.set toggles headroom-hud visibility live and invalidates ui.render'
   expect(invalidated).toContain('ui.render')
   // restore default for subsequent tests in the same module instance
   await $.config.set({ ...base, previous: false, value: true })
+})
+
+const STEP_USAGE = { startedAt: 1, context: { percent: 40, tokens: 80_000, window: 200_000 }, rateLimits: [] }
+const BAND = {
+  plugin: 'headroom-hud',
+  component: 'AbovePrompt',
+  requestId: 'above-prompt',
+  props: { hasSurvey: false, bodyColumns: 120 },
+} as const
+
+/** The engine beneath a drawing; `reads` counts the hooks module's own redraws. */
+const drawable = (on: Parameters<TestBody>[1], stats: Headroom | null = null) => {
+  on('state.get', (_, e, next) => (e.key === 'headroom' ? { value: { value: stats, version: 1 } } : next(e)) as never)
+  const seen = { reads: 0 }
+  on('session.usage', () => {
+    seen.reads++
+    return { value: STEP_USAGE }
+  })
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('clock.now', () => ({ value: 1_000 }))
+  on('agent.list', () => ({ value: [] }))
+  on('ui.panes', () => ({ value: [] }))
+  on('turn.start', (_, e) => e as never)
+  on('turn.complete', () => ({ text: 'done' }))
+  on('clock.after', () => ({ value: undefined }))
+  return seen
+}
+
+const UP: Headroom = { isUp: true, isReadable: true, requests: 7, tokensSaved: 1200, usdSaved: 0.5, savingsPct: 12, cacheUsd: 1, base: null }
+
+test('a running turn moves without a redraw from the hooks module', async ($, on) => {
+  const seen = drawable(on, UP)
+  await $.turn.start({ turnId: 't' } as never)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface } as never) as any
+    const frame = async () => JSON.stringify(await ui.drawn({ in: 'line0-1000' }))
+    const first = await frame()
+    const before = seen.reads
+    await ui.advance(400)
+    expect(await frame()).not.toBe(first)
+    expect(seen.reads).toBe(before)
+    await ui.unmount()
+  }
+  await $.turn.complete(turn)
+})
+
+test('reduced motion and a surface without Client get the still frame', async ($, on) => {
+  drawable(on)
+  await $.turn.start({ turnId: 't' } as never)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' } as never) as any
+  await ui.setMotionReduced(true)
+  const still = JSON.stringify(await ui.drawn({ in: 'line0-1000' }))
+  await ui.advance(400)
+  expect(JSON.stringify(await ui.drawn({ in: 'line0-1000' }))).toBe(still)
+  expect(still).toContain('◈')
+  await ui.unmount()
+  for (const surface of ['vscode', 'mobile'] as const) {
+    const flat = await $.ui.mount({ ...BAND, surface } as never) as any
+    expect(await flat.find({ type: 'Client' })).toBeUndefined()
+    expect(await flat.find({ type: 'Text', text: /◈/ })).toBeDefined()
+    await flat.unmount()
+  }
+  await $.turn.complete(turn)
+})
+
+test('an idle band has no Client and no timer', async ($, on) => {
+  drawable(on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' } as never) as any
+  expect(await ui.find({ type: 'Client' })).toBeUndefined()
+  expect(await ui.find({ key: 'compact' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the pane draws its title and gauge in motion, and the rest still', async ($, on) => {
+  drawable(on)
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  await $.turn.start({ turnId: 't' } as never)
+  const ui = await $.ui.mount({
+    plugin: 'headroom-hud',
+    component: 'Pane',
+    requestId: 'hud',
+    surface: 'terminal',
+    props: { title: 'Headroom', isFocused: false, bodyColumns: 34, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+  } as never) as any
+  expect((await ui.findAll({ type: 'Client' })).length).toBe(3) // title, gauge, pending proxy
+  expect(JSON.stringify(await ui.drawn({ in: 'head-1000' }))).toContain('40%')
+  expect(await ui.find({ type: 'Text', text: /80k\/200k/ })).toBeDefined()
+  await ui.unmount()
+  await $.turn.complete(turn)
+})
+
+test('a nudge the model has not heard goes when the context falls', async ($, on) => {
+  let percent = 92
+  on('turn.complete', () => ({ text: 'done' }))
+  on('session.usage', () => usage(percent)())
+  on('ui.toast', () => ({ value: undefined }))
+  on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+  await $.turn.complete(turn)
+  percent = 20
+  await $.turn.complete(turn)
+  const out = await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
+  expect(out.context).toBeUndefined()
+})
+
+test('every fetch has a timeout under one poll', async ($, on) => {
+  const { limits } = await start($, on, '{"service":"headroom-proxy","version":"0.42.0"}')
+  expect(limits).toEqual([5_000, 5_000, 5_000])
 })

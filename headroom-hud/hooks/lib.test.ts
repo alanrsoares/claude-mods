@@ -1,6 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
+import type { AgentInfo } from 'claude-code'
+
 import {
+  agentRows,
+  animate,
   cacheRemaining,
   compactInstructions,
   contextHeat,
@@ -13,6 +17,7 @@ import {
   heat,
   isNewer,
   latestRelease,
+  missCause,
   modelName,
   NO_SPEND,
   paneColumns,
@@ -29,6 +34,7 @@ import {
   spark,
   stack,
   TIERS,
+  title,
   tokens,
   topCategories,
   turnsLeft,
@@ -100,6 +106,10 @@ test('parseTopics takes 2-4 string labels only', async () => {
   expect(parseTopics('```json\n["a","b, c"]\n```')).toEqual(['a', 'b  c'])
   expect(parseTopics('["a"]')).toBeUndefined()
   expect(parseTopics('["a","b",1]')).toBeUndefined()
+  expect(parseTopics('{"topics":["a","b"]}')).toEqual(['a', 'b'])
+  // a label of only commas is no label
+  expect(parseTopics('[",","a"]')).toBeUndefined()
+  expect(parseTopics('[",","a","b"]')).toEqual(['a', 'b'])
 })
 
 const BAND: Band = {
@@ -164,15 +174,22 @@ test('a proxy that is not headroom leaves the band', async () => {
   expect(fit({ ...BAND, stats: 'other' }, 500).some(g => g.text.includes('◈'))).toBe(false)
 })
 
-test('a spinner frame takes the proxy glyph and the pending dots', async () => {
-  expect(segments({ ...BAND, spin: '◆' }, TIERS[0]).some(g => g.text.startsWith('◆ '))).toBe(true)
-  expect(rows({ ...BAND, stats: null, spin: '◆' }).at(-1)?.[0]?.text).toBe('  ◆')
+const RUNNING: Band = { ...BAND, isRunning: true }
+const text = (segs: readonly Seg[]) => segs.map(g => g.text).join('')
+
+test('a running turn spins the proxy glyph, the badge and the pending dots', async () => {
+  const at = (segs: readonly Seg[]) => text(animate(segs, 240))
+  expect(at(segments(RUNNING, TIERS[0]))).toContain('✳ headroom@')
+  expect(at(title(RUNNING))).toBe(' ✳  40%')
+  expect(at(rows({ ...RUNNING, stats: null }).at(-1)!)).toBe('  ✳')
+  // idle, nothing moves
+  expect(segments(BAND, TIERS[0]).some(g => g.move)).toBe(false)
+  expect(at(title(BAND))).toBe(' ◈  40%')
 })
 
 test('the gauge comet sweeps out and back with a fading tail, one width', async () => {
-  const at = (ms: number) => gauge(40, 5, { color: 'green' }, ms)
-  const text = (segs: Seg[]) => segs.map(g => g.text).join('')
-  expect(text(gauge(40, 5, { color: 'green' }))).toBe('▰▰▱▱▱')
+  const at = (ms: number) => animate([gauge(RUNNING, 5)], ms)
+  expect(gauge(BAND, 5)).toEqual({ text: '▰▰▱▱▱', color: 'green' })
   // out, 3/4 of the way: head at cell 3, tail fading left over cells 2 and 1
   expect(at(SWEEP_MS * 0.75)).toEqual([{ text: '▰', color: 'green' }, { text: '▰', color: 'claude', dim: true }, { text: '▰▰', color: 'claude' }, { text: '▱', color: 'green' }])
   // back, 1/4 of the way: head at cell 3, tail to its right
@@ -184,7 +201,7 @@ test('the gauge comet sweeps out and back with a fading tail, one width', async 
 test('a sweep takes as long on a wide gauge as on a narrow one', async () => {
   // the cell index of the first comet cell
   const headAt = (cells: number) => {
-    const segs = gauge(0, cells, {}, SWEEP_MS)
+    const segs = animate([gauge({ ...RUNNING, context: { percent: 0, window: 1 } }, cells)], SWEEP_MS)
     return width(segs.slice(0, segs.findIndex(g => g.color === 'claude')))
   }
   // one sweep in, the head is on the last cell at any width
@@ -196,6 +213,9 @@ test('the breath is dim at rest, bright at its peak', async () => {
   expect(exhale(0)).toBe(true)
   expect(exhale(1200)).toBe(false)
   expect(exhale(2400)).toBe(true)
+  const pct = title({ ...BAND, isUrgent: true })
+  expect(animate(pct, 0).at(-1)?.dim).toBe(true)
+  expect(animate(pct, 1200).at(-1)?.dim).toBeUndefined()
 })
 
 test('an update is a newer plain release on PyPI', async () => {
@@ -249,6 +269,26 @@ test('topCategories keeps top used non-deferred categories with short names', as
   ])
 })
 
+const AGENTS = [
+  { task: 'find\nauth code', tokens: 12_300, usd: 0.03 },
+  { task: 'a very long task name', tokens: 900 },
+]
+
+test('agentRows keeps the agents at work, oldest first', async () => {
+  const agent = (status: string, startTime: number) =>
+    ({ status, startTime, description: `${status} ${startTime}`, tokenCount: 5, cost: { usd: 0.1 } }) as unknown as AgentInfo
+  expect(agentRows([agent('running', 3), agent('completed', 1), agent('pending', 2)])).toEqual([
+    { task: 'pending 2', tokens: 5, usd: 0.1 },
+    { task: 'running 3', tokens: 5, usd: 0.1 },
+  ])
+})
+
+test('missCause names a change, not an expiry', async () => {
+  expect(missCause({ isWarm: true, ttl: '5m', lastMissCauses: ['tools_changed', 'system_prompt_changed'] })).toBe('tools, system prompt')
+  expect(missCause({ isWarm: true, ttl: '5m', lastMissCauses: ['ttl_expired_5m'] })).toBeUndefined()
+  expect(missCause({ isWarm: true, ttl: '5m' })).toBeUndefined()
+})
+
 test('pane renders rate limits, running agents, categories, turns-left, and cache warmth', async () => {
   const now = 1_000_000
   const resetsAt = new Date(now + 72 * 60_000).toISOString()
@@ -271,7 +311,9 @@ test('pane renders rate limits, running agents, categories, turns-left, and cach
       { name: 'msg', tokens: 62_000 },
       { name: 'mcp', tokens: 18_000 },
     ],
-    agents: 2,
+    agents: AGENTS,
+    recacheTokens: 84_000,
+    missCause: 'tools',
     cacheMs: 220_000,
     rateLimits: [{ kind: 'five_hour', percentUsed: 42, resetsAt }],
     now,
@@ -279,9 +321,12 @@ test('pane renders rate limits, running agents, categories, turns-left, and cach
   expect(lines[0]).toContain('~5t')
   expect(lines).toContain('  msg 62k · mcp 18k')
   expect(lines).toContain('  ⛁ warm 3m')
+  expect(lines).toContain('  ⛁ miss: tools')
   expect(lines).toContain('  ⚡ 2 agents')
+  expect(lines).toContain('    find auth code     12k ~$0.03')
+  expect(lines).toContain('    a very long tas…   900')
   expect(lines).toContain('  5h 42% · 1h12')
-  expect(segments({ ...BAND, agents: 2 }, TIERS[0]).map(g => g.text).join('')).toContain('⚡2')
+  expect(segments({ ...BAND, agents: AGENTS }, TIERS[0]).map(g => g.text).join('')).toContain('⚡2')
 })
 
 test('parseConfig defaults omitted keys to true and respects boolean overrides', async () => {
@@ -307,6 +352,7 @@ test('pane flags a cooling cache and a down proxy; the discount has no cache gly
   expect(cache(220_000)).toEqual({ text: '  ⛁ warm 3m', dim: true })
   expect(cache(30_000)).toEqual({ text: '  ⛁ warm 30s', color: 'yellow' })
   expect(cache(0)).toEqual({ text: '  ⛁ cold', color: 'yellow' })
+  expect(rows({ ...BAND, cacheMs: 0, recacheTokens: 84_000 }).flat().find(g => g.text.includes('⛁'))?.text).toBe('  ⛁ cold · 84k recache')
   expect(text(BAND).filter(l => l.includes('⛁'))).toEqual([])
   expect(text(BAND)).toContain('  + $1.25 cache discount')
 
