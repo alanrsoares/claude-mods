@@ -98,3 +98,38 @@ test('a direct fanout call verifies', async ($, on) => {
   await $.tool.call({ tool: 'Bash', command: 'fanout --since main' })
   expect(await ship($)).toBe('allow')
 })
+
+test('a check whose exit code is hidden does not verify', async ($, on) => {
+  engine(on)
+  await $.tool.call(edit('/r/src/a.ts'))
+  for (const command of ['bun run check; echo done', 'bun run check | tee log', 'bun run check || true', 'bun run check &']) {
+    await $.tool.call({ tool: 'Bash', command })
+    expect(await ship($)).toBe('ask')
+  }
+  await $.tool.call({ tool: 'Bash', command: 'cd /r && bun run check 2>&1' })
+  expect(await ship($)).toBe('allow')
+})
+
+test('a check still running in the background does not verify', async ($, on) => {
+  on('tool.call', (_: unknown, e: { tool: string }) => ({ result: (e.tool === 'Bash' ? { backgroundTaskId: 'b1' } : {}) as never }))
+  on('tool.check', () => ({ decision: 'allow' }))
+  await $.tool.call(edit('/r/src/a.ts'))
+  await $.tool.call({ tool: 'Bash', command: 'bun run check', run_in_background: true })
+  expect(await ship($)).toBe('ask')
+})
+
+test('a deny beneath stands', async ($, on) => {
+  on('tool.call', () => OK)
+  on('tool.check', (_: unknown, e: { tool: string }) => ({ decision: e.tool === 'Bash' ? 'deny' : 'allow' }))
+  await $.tool.call(edit('/r/src/a.ts'))
+  expect(await ship($)).toBe('deny')
+})
+
+for (const key of ['watch', 'check', 'ship'])
+  test(`an invalid ${key} pattern keeps the gate on and is named`, { options: { [key]: '(' } }, async ($, on) => {
+    engine(on)
+    await $.tool.call(edit('/r/src/a.ts'))
+    const verdict = await $.tool.check({ tool: 'Bash', input: { command: 'git commit -m x' } })
+    expect(verdict.decision).toBe('ask')
+    expect(verdict.reason).toContain(`/config: ${key}`)
+  })
