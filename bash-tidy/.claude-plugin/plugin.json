@@ -1,7 +1,7 @@
 {
   "name": "bash-tidy",
   "version": "0.2.1",
-  "description": "Drops redundant cd from Bash commands and asks before cat/grep/sed -i that Read, Grep or Edit would do.",
+  "description": "Drops redundant cd from Bash commands and refuses a lone cat/grep/sed -i that Read, Grep or Edit would do.",
   "author": {
     "name": "Alan R. Soares"
   },
