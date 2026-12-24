@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/alanrsoares/claude-mods/compare/bash-tidy-v0.2.1...bash-tidy-v0.2.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **bash-tidy:** tell the model, not the person ([#51](https://github.com/alanrsoares/claude-mods/issues/51)) ([71e6c29](https://github.com/alanrsoares/claude-mods/commit/71e6c294b729a132e03f37307f309252847ff206))
+
 ## [0.2.1](https://github.com/alanrsoares/claude-mods/compare/bash-tidy-v0.2.0...bash-tidy-v0.2.1) (2026-12-23)
 
 
