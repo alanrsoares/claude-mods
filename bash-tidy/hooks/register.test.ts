@@ -7,9 +7,12 @@ const engine = (on: On, decision: 'allow' | 'deny', tools: string[]) => {
 }
 const check = async ($: any, command: string) => (await $.tool.check({ tool: 'Bash', input: { command } })).decision
 
-test('asks before a lone command that a listed tool can do', async ($, on) => {
+test('denies a lone command that a listed tool can do, and names the tool', async ($, on) => {
   engine(on, 'allow', ['Read', 'Edit'])
-  expect(await check($, 'cat a.ts')).toBe('ask')
+  expect(await $.tool.check({ tool: 'Bash', input: { command: 'cat a.ts' } })).toEqual({
+    decision: 'deny',
+    reason: 'Use the Read tool instead of cat.',
+  })
   expect(await check($, 'ls')).toBe('allow')
 })
 

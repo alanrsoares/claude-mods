@@ -14,7 +14,8 @@ export const register: Register = on => {
     const command = (e.input as { command?: unknown } | null)?.command
     const hit = typeof command === 'string' ? redirectFor(command) : undefined
     if (!hit || under.decision === 'deny') return under
+    // Deny, not ask: the reason is for the model, and an ask would stop the person instead.
     // Some builds have no Grep tool: do not send the model to a tool it cannot call.
-    return (await $.tool.list()).some(t => t.name === hit.tool) ? { decision: 'ask', reason: hit.reason } : under
+    return (await $.tool.list()).some(t => t.name === hit.tool) ? { decision: 'deny', reason: hit.reason } : under
   }).catch((_$, e, next) => next(e))
 }
